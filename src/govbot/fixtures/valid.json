@@ -1,0 +1,107 @@
+{
+  "text": {
+    "v": 1, "turn_id": "t_text",
+    "blocks": [{ "type": "text", "text": "Chào đồng chí, tôi là GovBot. Đồng chí cần cập nhật thông tin gì?" }],
+    "actions": [], "meta": { "language": "vi" }
+  },
+  "field_proposal_and_fill": {
+    "v": 1, "turn_id": "t_fill",
+    "blocks": [
+      { "type": "text", "text": "Tôi đã nhận được thông tin. Đồng chí xác nhận giúp:" },
+      { "type": "field_proposal", "form_id": "profile", "items": [
+        { "field_key": "full_name", "value": "Nguyễn Văn A", "confidence": 0.97, "source": "text", "label": "Họ và tên khai sinh" },
+        { "field_key": "dob", "value": "1985-03-12", "confidence": 0.95, "source": "text", "label": "Ngày sinh" },
+        { "field_key": "cccd", "value": "012345678901", "confidence": 0.81, "source": "image", "label": "Số CCCD" }
+      ] },
+      { "type": "confirm", "title": "Điền 3 trường vào hồ sơ?", "summary": "Họ tên, ngày sinh, số CCCD", "action_ids": ["a_fill"] }
+    ],
+    "actions": [
+      { "id": "a_fill", "type": "fill_fields", "form_id": "profile",
+        "values": { "full_name": "Nguyễn Văn A", "dob": "1985-03-12", "cccd": "012345678901" } }
+    ],
+    "meta": { "confidence": 0.91, "language": "vi" }
+  },
+  "question_select": {
+    "v": 1, "turn_id": "t_q1",
+    "blocks": [
+      { "type": "question", "form_id": "profile", "field_key": "gender", "prompt": "Đồng chí vui lòng chọn giới tính:",
+        "input": "select", "options": [{ "value": "Nam", "label": "Nam" }, { "value": "Nữ", "label": "Nữ" }] }
+    ],
+    "actions": [], "meta": {}
+  },
+  "question_text": {
+    "v": 1, "turn_id": "t_q2",
+    "blocks": [
+      { "type": "question", "form_id": "profile", "field_key": "phone", "prompt": "Số điện thoại của đồng chí là gì?",
+        "input": "text", "suggestions": ["Dùng số đang đăng nhập"] }
+    ],
+    "actions": [{ "id": "a_focus", "type": "focus_field", "form_id": "profile", "field_key": "phone" }],
+    "meta": {}
+  },
+  "choice": {
+    "v": 1, "turn_id": "t_choice",
+    "blocks": [
+      { "type": "choice", "prompt": "Đồng chí muốn làm gì tiếp theo?",
+        "options": [{ "value": "fill", "label": "Điền hồ sơ" }, { "value": "ask", "label": "Hỏi quy định" }, { "value": "submit", "label": "Nộp hồ sơ" }] }
+    ],
+    "actions": [], "meta": {}
+  },
+  "validation_issues": {
+    "v": 1, "turn_id": "t_val",
+    "blocks": [
+      { "type": "text", "text": "Hồ sơ còn 2 lỗi cần sửa trước khi nộp:" },
+      { "type": "validation_issues", "form_id": "profile", "issues": [
+        { "field_key": "join_date", "step": 3, "message": "Ngày vào Đảng phải từ đủ 18 tuổi trở lên" },
+        { "field_key": "phone", "step": 1, "message": "Số điện thoại gồm 10 chữ số" }
+      ] }
+    ],
+    "actions": [{ "id": "a_go", "type": "goto_step", "form_id": "profile", "step": 1 }],
+    "meta": {}
+  },
+  "progress_and_guide": {
+    "v": 1, "turn_id": "t_prog",
+    "blocks": [
+      { "type": "progress", "form_id": "profile", "completed_steps": 2, "total_steps": 10,
+        "missing_required": ["record_no", "join_date"],
+        "steps": [
+          { "step": 1, "title": "Thông tin cá nhân", "done": true },
+          { "step": 2, "title": "Thông tin Đảng", "done": false, "missing": ["record_no", "join_date"] }
+        ] },
+      { "type": "guide_step", "form_id": "profile", "step": 2, "title": "Thông tin Đảng",
+        "instruction": "Đồng chí nhập số lý lịch và ngày vào Đảng ở bước 2.", "field_keys": ["record_no", "join_date"] }
+    ],
+    "actions": [{ "id": "a_nav", "type": "navigate", "screen": "form.step2" }],
+    "meta": {}
+  },
+  "info_card": {
+    "v": 1, "turn_id": "t_info",
+    "blocks": [
+      { "type": "info_card", "title": "Điều kiện chuyển đảng chính thức",
+        "body": "Đảng viên dự bị được xét công nhận chính thức khi đủ 12 tháng kể từ ngày vào Đảng.",
+        "sources": [{ "title": "Điều lệ Đảng", "url": "https://example.gov.vn/dieu-le-dang" }] },
+      { "type": "confirm", "title": "Mở trang Điều lệ Đảng?", "action_ids": ["a_open"], "confirm_label": "Mở trang" }
+    ],
+    "actions": [{ "id": "a_open", "type": "open_url", "url": "https://example.gov.vn/dieu-le-dang" },
+                { "id": "a_noop", "type": "focus_field", "form_id": "profile", "field_key": "official_date" }],
+    "meta": {}
+  },
+  "status": {
+    "v": 1, "turn_id": "t_status",
+    "blocks": [{ "type": "status", "state": "reading_image", "text": "Đang đọc ảnh CCCD…" }],
+    "actions": [], "meta": {}
+  },
+  "submit": {
+    "v": 1, "turn_id": "t_submit",
+    "blocks": [
+      { "type": "text", "text": "Hồ sơ đã đủ thông tin." },
+      { "type": "confirm", "title": "Nộp hồ sơ ngay?", "action_ids": ["a_submit"], "confirm_label": "Nộp hồ sơ", "cancel_label": "Chưa nộp" }
+    ],
+    "actions": [{ "id": "a_submit", "type": "submit_form", "form_id": "profile" }],
+    "meta": {}
+  },
+  "error": {
+    "v": 1, "turn_id": "t_err",
+    "blocks": [{ "type": "error", "code": "llm_unavailable", "message": "GovBot tạm thời chưa trả lời được. Đồng chí thử lại sau ít phút.", "retryable": true }],
+    "actions": [], "meta": {}
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "unknown_block_type": {
+    "why": "block type not in the catalogue (e.g. raw html)",
+    "envelope": { "v": 1, "turn_id": "x1", "blocks": [{ "type": "html", "html": "<script>alert(1)</script>" }], "actions": [], "meta": {} }
+  },
+  "extra_property": {
+    "why": "unknown property on a block",
+    "envelope": { "v": 1, "turn_id": "x2", "blocks": [{ "type": "text", "text": "hi", "style": "color:red" }], "actions": [], "meta": {} }
+  },
+  "empty_blocks": {
+    "why": "a reply needs at least one block",
+    "envelope": { "v": 1, "turn_id": "x3", "blocks": [], "actions": [], "meta": {} }
+  },
+  "wrong_version": {
+    "why": "unsupported envelope version",
+    "envelope": { "v": 2, "turn_id": "x4", "blocks": [{ "type": "text", "text": "hi" }], "actions": [], "meta": {} }
+  },
+  "confidence_out_of_range": {
+    "why": "confidence must be 0..1",
+    "envelope": { "v": 1, "turn_id": "x5", "blocks": [{ "type": "field_proposal", "form_id": "profile", "items": [
+      { "field_key": "full_name", "value": "A", "confidence": 1.7, "source": "text" }] }], "actions": [], "meta": {} }
+  },
+  "bad_field_key": {
+    "why": "field key must be an identifier",
+    "envelope": { "v": 1, "turn_id": "x6", "blocks": [{ "type": "field_proposal", "form_id": "profile", "items": [
+      { "field_key": "full name; drop table", "value": "A", "confidence": 0.5, "source": "text" }] }], "actions": [], "meta": {} }
+  },
+  "select_without_options": {
+    "why": "a select question needs options",
+    "envelope": { "v": 1, "turn_id": "x7", "blocks": [{ "type": "question", "form_id": "profile", "field_key": "gender", "prompt": "Giới tính?", "input": "select" }], "actions": [], "meta": {} }
+  },
+  "fill_without_confirm_block": {
+    "why": "fill_fields must be referenced by a confirm block",
+    "envelope": { "v": 1, "turn_id": "x8", "blocks": [{ "type": "text", "text": "Đã điền" }],
+      "actions": [{ "id": "a1", "type": "fill_fields", "form_id": "profile", "values": { "full_name": "A" } }], "meta": {} }
+  },
+  "fill_with_confirm_disabled": {
+    "why": "data-changing actions cannot turn requires_confirm off",
+    "envelope": { "v": 1, "turn_id": "x9", "blocks": [{ "type": "confirm", "title": "ok?", "action_ids": ["a1"] }],
+      "actions": [{ "id": "a1", "type": "fill_fields", "requires_confirm": false, "form_id": "profile", "values": { "full_name": "A" } }], "meta": {} }
+  },
+  "confirm_unknown_action": {
+    "why": "confirm block points at an action that does not exist",
+    "envelope": { "v": 1, "turn_id": "x10", "blocks": [{ "type": "confirm", "title": "ok?", "action_ids": ["ghost"] }], "actions": [], "meta": {} }
+  },
+  "duplicate_action_ids": {
+    "why": "action ids must be unique",
+    "envelope": { "v": 1, "turn_id": "x11", "blocks": [{ "type": "text", "text": "hi" }],
+      "actions": [{ "id": "a1", "type": "goto_step", "form_id": "profile", "step": 1 }, { "id": "a1", "type": "goto_step", "form_id": "profile", "step": 2 }], "meta": {} }
+  },
+  "http_url": {
+    "why": "only https links are allowed",
+    "envelope": { "v": 1, "turn_id": "x12", "blocks": [{ "type": "confirm", "title": "Mở?", "action_ids": ["a1"] }],
+      "actions": [{ "id": "a1", "type": "open_url", "url": "http://evil.example/x" }], "meta": {} }
+  },
+  "progress_over_total": {
+    "why": "completed_steps cannot exceed total_steps",
+    "envelope": { "v": 1, "turn_id": "x13", "blocks": [{ "type": "progress", "form_id": "profile", "completed_steps": 11, "total_steps": 10 }], "actions": [], "meta": {} }
+  },
+  "unknown_action_type": {
+    "why": "action type not in the catalogue",
+    "envelope": { "v": 1, "turn_id": "x14", "blocks": [{ "type": "text", "text": "hi" }], "actions": [{ "id": "a1", "type": "run_script", "code": "x" }], "meta": {} }
+  }
+}

@@ -6,7 +6,7 @@ Participants:
 |---|---|
 | **User** | The person using the host app |
 | **Mock App** | The host app (`app/`) and its **adapter** (`formBridge`: `getValues / setValues / goto / submit`) plus its own backend |
-| **GovBot FE** | `@govbot/widget`: web component, chat UI, renders only predefined blocks, executes actions through the adapter |
+| **GovBot FE** | Widget (plain JS, shipped inside the `dropin-govbot` pip package): chat UI, renders only predefined blocks, executes actions through the adapter |
 | **GovBot BE** | Gateway: API-key and token check, security, prompt/schema assembly, output validation |
 | **LLM** | The LLM app. Mandatory APIs: `POST /api/v1/init` and `POST /api/v1/chat` |
 

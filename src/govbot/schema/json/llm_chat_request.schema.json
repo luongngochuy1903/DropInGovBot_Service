@@ -1,0 +1,333 @@
+{
+  "$defs": {
+    "ActionResult": {
+      "properties": {
+        "error": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Error"
+        },
+        "errors": {
+          "items": {
+            "$ref": "#/$defs/IssueRef"
+          },
+          "maxItems": 50,
+          "title": "Errors",
+          "type": "array"
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "ok": {
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "type": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "ok"
+      ],
+      "title": "ActionResult",
+      "type": "object"
+    },
+    "Attachment": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "image",
+            "audio"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "mime": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Mime",
+          "type": "string"
+        },
+        "ref": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Ref",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "ref",
+        "mime"
+      ],
+      "title": "Attachment",
+      "type": "object"
+    },
+    "ChatContext": {
+      "additionalProperties": false,
+      "properties": {
+        "currentValues": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "items": {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "type": "array"
+              }
+            ]
+          },
+          "title": "Currentvalues",
+          "type": "object"
+        },
+        "formId": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Formid"
+        },
+        "missingRequired": {
+          "items": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,63}$",
+            "type": "string"
+          },
+          "title": "Missingrequired",
+          "type": "array"
+        },
+        "screen": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Screen"
+        }
+      },
+      "title": "ChatContext",
+      "type": "object"
+    },
+    "ChatEvent": {
+      "description": "Something the user did in the widget besides typing: answered a question, tapped a choice, decided on a confirm\nblock, or the host reported the result of an action the user confirmed.",
+      "properties": {
+        "decision": {
+          "anyOf": [
+            {
+              "const": "cancel",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Decision"
+        },
+        "fieldKey": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fieldkey"
+        },
+        "formId": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Formid"
+        },
+        "ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Ids",
+          "type": "array"
+        },
+        "results": {
+          "items": {
+            "$ref": "#/$defs/ActionResult"
+          },
+          "maxItems": 10,
+          "title": "Results",
+          "type": "array"
+        },
+        "type": {
+          "enum": [
+            "answer",
+            "choice",
+            "confirm",
+            "action_result"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 500,
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "ChatEvent",
+      "type": "object"
+    },
+    "ChatInput": {
+      "additionalProperties": false,
+      "properties": {
+        "attachments": {
+          "items": {
+            "$ref": "#/$defs/Attachment"
+          },
+          "maxItems": 5,
+          "title": "Attachments",
+          "type": "array"
+        },
+        "context": {
+          "$ref": "#/$defs/ChatContext"
+        },
+        "event": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChatEvent"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "userMessage": {
+          "default": "",
+          "maxLength": 4000,
+          "title": "Usermessage",
+          "type": "string"
+        }
+      },
+      "title": "ChatInput",
+      "type": "object"
+    },
+    "IssueRef": {
+      "properties": {
+        "fieldKey": {
+          "maxLength": 64,
+          "title": "Fieldkey",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 300,
+          "title": "Message",
+          "type": "string"
+        },
+        "step": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Step"
+        }
+      },
+      "required": [
+        "fieldKey",
+        "message"
+      ],
+      "title": "IssueRef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "input": {
+      "$ref": "#/$defs/ChatInput"
+    },
+    "requiredOutputSchema": {
+      "additionalProperties": true,
+      "title": "Requiredoutputschema",
+      "type": "object"
+    },
+    "sessionId": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Sessionid",
+      "type": "string"
+    }
+  },
+  "required": [
+    "sessionId",
+    "input",
+    "requiredOutputSchema"
+  ],
+  "title": "ChatRequest",
+  "type": "object"
+}

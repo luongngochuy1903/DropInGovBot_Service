@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dropin-govbot"
+version = "0.1.0"
+description = "GovBot: drop-in assistant (widget + gateway) that fills forms from text, image and voice"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["pydantic>=2.6"]
+
+[project.optional-dependencies]
+host = ["starlette"]                 # govbot.host.mount() for FastAPI / Starlette host apps
+gateway = ["fastapi", "uvicorn"]     # python -m govbot.gateway serve
+dev = ["pytest", "fastapi", "httpx", "uvicorn"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+govbot = ["schema/json/*.json", "fixtures/*.json", "web/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -21,7 +21,10 @@ data/
 *.db
 *.sqlite3
 
-# Test artifacts
+# Packaging and test artifacts
+*.egg-info/
+build/
+shots/
 coverage/
 playwright-report/
 test-results/
