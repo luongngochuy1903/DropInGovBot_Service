@@ -1,0 +1,34 @@
+# Node
+node_modules/
+dist/
+.turbo/
+*.tsbuildinfo
+
+# Python (gateway)
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Secrets and local data
+.env
+.env.*
+!.env.example
+data/
+*.db
+*.sqlite3
+
+# Test artifacts
+coverage/
+playwright-report/
+test-results/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
