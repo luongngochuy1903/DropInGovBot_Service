@@ -131,3 +131,31 @@ class RateLimiter:
                 for k in [k for k, v in self._hits.items() if not v or now - v[-1] >= self.window]:
                     del self._hits[k]
             return None
+
+
+# ---- uploads: the real type comes from the first bytes, never from the extension or the Content-Type the client claims
+_SIGNATURES = (
+    (b"\x89PNG\r\n\x1a\n", "image", "image/png"),
+    (b"\xff\xd8\xff", "image", "image/jpeg"),
+    (b"%PDF-", "file", "application/pdf"),
+)
+ALLOWED_UPLOAD_MIMES = tuple(m for _, _, m in _SIGNATURES)
+
+
+def sniff_upload(data: bytes) -> tuple[str, str] | None:
+    """(kind, mime) of an allowed file type judged by its content, else None."""
+    if len(data) < 16:
+        return None
+    for magic, kind, mime in _SIGNATURES:
+        if data.startswith(magic):
+            return kind, mime
+    return None
+
+
+_NAME_BAD = re.compile(r"[\x00-\x1f\x7f<>:\"/\|?*]")
+
+
+def safe_filename(raw: str | None) -> str:
+    """A display name only (never used as a path): no folders, no control characters, at most 100 characters."""
+    name = _NAME_BAD.sub("_", (raw or "").replace("\\", "/").rsplit("/", 1)[-1]).strip(" .")
+    return (name or "tep")[:100]

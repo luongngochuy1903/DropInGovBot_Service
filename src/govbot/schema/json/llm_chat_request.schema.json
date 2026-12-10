@@ -1,5 +1,47 @@
 {
   "$defs": {
+    "FileInput": {
+      "additionalProperties": false,
+      "properties": {
+        "fileId": {
+          "pattern": "^up_[0-9a-f]{16}$",
+          "title": "Fileid",
+          "type": "string"
+        },
+        "type": {
+          "const": "file",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "fileId"
+      ],
+      "title": "FileInput",
+      "type": "object"
+    },
+    "ImageInput": {
+      "additionalProperties": false,
+      "properties": {
+        "fileId": {
+          "pattern": "^up_[0-9a-f]{16}$",
+          "title": "Fileid",
+          "type": "string"
+        },
+        "type": {
+          "const": "image",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "fileId"
+      ],
+      "title": "ImageInput",
+      "type": "object"
+    },
     "TextInput": {
       "additionalProperties": false,
       "properties": {
@@ -27,7 +69,25 @@
   "properties": {
     "inputs": {
       "items": {
-        "$ref": "#/$defs/TextInput"
+        "discriminator": {
+          "mapping": {
+            "file": "#/$defs/FileInput",
+            "image": "#/$defs/ImageInput",
+            "text": "#/$defs/TextInput"
+          },
+          "propertyName": "type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/TextInput"
+          },
+          {
+            "$ref": "#/$defs/ImageInput"
+          },
+          {
+            "$ref": "#/$defs/FileInput"
+          }
+        ]
       },
       "maxItems": 5,
       "minItems": 1,

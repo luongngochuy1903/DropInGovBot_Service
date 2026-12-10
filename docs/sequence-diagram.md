@@ -52,13 +52,22 @@ sequenceDiagram
     participant BE as GovBot BE (gateway)
     participant LLM as LLM app
 
-    U->>FE: Types "toi ten la Luong ngoc huy, toi sinh nam 2005"<br/>(later: file upload, voice, each with its own tag)
-    FE->>BE: POST /v1/chat { govbotSessionId, inputs: [ { type: "text", text } ] }
-    BE->>BE: Auth token, rate limit, size limits, prompt-injection flags
+    U->>FE: Types "toi ten la Luong ngoc huy, toi sinh nam 2005"<br/>(optionally attaches an image or file; voice later, with its own tag)
+    opt Files or images (only if the tenant allows them)
+        FE->>BE: POST /v1/upload (raw bytes, Content-Type, X-Govbot-Session, X-Filename)
+        BE->>BE: Check type by CONTENT (PNG/JPEG/PDF), size, per-session limits;<br/>store for this session only
+        BE-->>FE: { fileId, kind, mime, name, size }
+    end
+    FE->>BE: POST /v1/chat { govbotSessionId, inputs: [ { type: "image", fileId }, { type: "text", text } ] }<br/>(ids only, never the bytes)
+    BE->>BE: Auth token, rate limit, size limits, prompt-injection flags,<br/>every fileId must belong to THIS session and be an allowed input type
     BE->>BE: Build requiredOutputSchema for this turn (tenant's allowed blocks: text, table)
+    alt turn has files and the LLM app cannot read them yet (today)
+        BE-->>FE: 200 text "the assistant cannot read images or files yet" (not silently dropped)
+    else
     BE->>LLM: POST /api/v1/chat { sessionId, inputs, requiredOutputSchema }
     Note over LLM: Analyses intention and input, uses its knowledge base<br/>(app context, APIs, requests, payloads) and executes by itself
     LLM-->>BE: 200 { output, usage }
+    end
 
     alt output matches requiredOutputSchema
         BE->>BE: Validate blocks, add v, turn_id, meta
@@ -136,7 +145,7 @@ Response:
 
 ### `POST /api/v1/chat`: one turn
 
-Request (every kind of input is one tagged part; today only `text`):
+Request (every kind of input is one tagged part: `text`, and `image` / `file` which carry only a file id. The gateway turns each id into an inline `attachments` item `{kind, mime, name, data(base64)}` for the LLM app; a turn may have no text at all):
 
 ```json
 {
@@ -177,6 +186,8 @@ Translation applied by the gateway for the current LLM service's native output:
 | API key / token, origin, quota, rate limit, audit | GovBot BE |
 | Which output shapes are allowed (`requiredOutputSchema`) | GovBot BE (built per turn from the tenant's allowed blocks) |
 | Final validation of the output | GovBot BE, then again in the widget |
-| Tagged inputs, rendering text/tables (escaped), emitting `govbot:changed` | GovBot FE (UI/UX only) |
+| Tagged inputs, the 📎 button (only when allowed), rendering text/tables (escaped), emitting `govbot:changed` | GovBot FE (UI/UX only) |
+| Accepting uploads: content-based type check, limits, per-session storage and deletion | GovBot BE |
+| Reading an image or file (OCR or vision) | LLM app (not available yet) |
 | Reloading the host's own data | Mock App (its choice, on `govbot:changed`) |
 | Understanding the input, knowing the app's APIs, executing, building the answer | LLM app (not this repo) |

@@ -5,6 +5,7 @@ blocks, a bare fill_fields action). So these tests pin the translation, not the 
 The widget only shows things: of what the LLM app says, only text, questions (as text) and the values it understood (as a table)
 reach the widget. A confirm block and every action are dropped, because nothing on our side applies them."""
 import asyncio
+import base64
 import json
 import re
 
@@ -65,9 +66,14 @@ class FakeCore:
         if not s:
             return httpx.Response(404, json={"detail": "session_expired_or_unknown"})
         t = b["input"]
-        if t.get("event") or "result" in t or not (t.get("userMessage") or "").strip() or t.get("attachments"):
+        atts = t.get("attachments") or []
+        ok_atts = len(atts) <= 5 and all(a.get("kind") in ("image", "file") and a.get("mime") in ("image/png", "image/jpeg", "application/pdf")
+                                         and isinstance(a.get("data"), str) and a["data"] for a in atts)
+        if t.get("event") or "result" in t or not ok_atts or not ((t.get("userMessage") or "").strip() or atts):
             return httpx.Response(422, json={"detail": "invalid_request"})
-        msg, found = t["userMessage"], {}
+        msg, found = t.get("userMessage") or "", {}
+        for a in atts:                                         # the real service reads the file with a vision model; here the "file" is plain bytes
+            msg += " " + base64.b64decode(a["data"]).decode("latin-1")
         m = re.search(r"(?:tên là|ten la) ([^,.]+)", msg)
         if m and "full_name" in s["fields"]:
             found["full_name"] = m.group(1).strip()
@@ -245,6 +251,53 @@ def test_an_unreachable_llm_app_fails_the_session_start():
 
 
 # ------------------------------------------------------------------ translation details
+def _upload(g, tok, sid, data, ctype="image/png", name="the.png"):
+    r = g.client.post("/v1/upload", content=data, headers={**g.h(tok), "Content-Type": ctype, "X-Govbot-Session": sid, "X-Filename": name})
+    assert r.status_code == 200, r.text
+    return r.json()["fileId"]
+
+
+PNG_CARD = bytes([0x89]) + b"PNG" + bytes([13, 10, 26, 10]) + b"toi ten la Nguyen Van An, "
+
+
+def test_a_photo_reaches_the_llm_app_inline_and_comes_back_as_a_table():
+    core, _, g = make(blocks=["text", "table"], inputs=["text", "image", "file"])
+    tok = g.token()
+    sid = g.session(tok)
+    fid = _upload(g, tok, sid, PNG_CARD)
+    env = turn(g, tok, sid, inputs=[{"type": "image", "fileId": fid}])          # a turn with only a photo
+    (path, body, _) = core.calls[-1]
+    assert path == "/api/v1/chat" and "userMessage" not in body["input"]
+    (att,) = body["input"]["attachments"]
+    assert att["kind"] == "image" and att["mime"] == "image/png" and att["name"] == "the.png"
+    assert base64.b64decode(att["data"]) == PNG_CARD                              # the stored bytes, unchanged
+    table = next(b for b in env["blocks"] if b["type"] == "table")
+    assert ["Họ và tên", "Nguyen Van An"] in table["rows"]
+    assert fid not in json.dumps(core.calls) and "fileId" not in json.dumps(body)   # our file ids stay ours
+
+
+def test_text_and_a_pdf_in_one_turn():
+    core, _, g = make(blocks=["text", "table"], inputs=["text", "image", "file"])
+    tok = g.token()
+    sid = g.session(tok)
+    fid = _upload(g, tok, sid, b"%PDF-1.4 sinh nam 1999 ", "application/pdf", "a.pdf")
+    turn(g, tok, sid, inputs=[{"type": "text", "text": "xin chào"}, {"type": "file", "fileId": fid}])
+    body = core.calls[-1][1]["input"]
+    assert body["userMessage"] == "xin chào" and [a["kind"] for a in body["attachments"]] == ["file"]
+
+
+def test_an_expired_file_is_never_sent():
+    core, _, g = make(inputs=["text", "image", "file"])
+    tok = g.token()
+    sid = g.session(tok)
+    fid = _upload(g, tok, sid, PNG_CARD)
+    with g.store._conn() as c:
+        c.execute("UPDATE uploads SET expires_at=1")
+    r = g.chat(tok, sid, inputs=[{"type": "image", "fileId": fid}])
+    assert (r.status_code, code(r)) == (422, "invalid_request")
+    assert not any(c[0] == "/api/v1/chat" for c in core.calls)
+
+
 def test_translation_rules():
     some = {"type": "field_proposal", "items": [{"field_key": "full_name", "value": "Huy", "source": "text"}]}
     fill = [{"type": "fill_fields", "requiresConfirm": True}]

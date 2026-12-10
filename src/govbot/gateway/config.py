@@ -34,6 +34,10 @@ class Settings:
     max_body: int = 64 * 1024             # bytes accepted by /v1/chat
     max_session_body: int = 256 * 1024    # bytes accepted by /v1/session (carries the form description)
     session_rate_per_min: int = 30        # chat turns per minute for one chat session
+    max_upload: int = 5 * 1024 * 1024     # bytes accepted for ONE uploaded file (/v1/upload)
+    session_upload_bytes: int = 20 * 1024 * 1024   # total bytes of uploads one chat session may hold
+    session_upload_files: int = 10        # files one chat session may hold
+    upload_rate_per_min: int = 10         # uploads per minute for one chat session
     llm_timeout: float = 60.0             # seconds to wait for the LLM app before answering with a retryable error
     llm_url: str | None = None            # base URL of the LLM app, e.g. http://127.0.0.1:8010. Unset = built-in stub with canned replies.
     llm_service_key: str | None = None    # the LLM app's GOVBOT_SERVICE_KEY (sent as "Authorization: Bearer ..."); needed when llm_url is set
@@ -55,6 +59,8 @@ class Settings:
             token_ttl=int(env("GOVBOT_TOKEN_TTL", cls.token_ttl)),
             session_ttl=int(env("GOVBOT_SESSION_TTL", cls.session_ttl)),
             session_rate_per_min=int(env("GOVBOT_SESSION_RATE", cls.session_rate_per_min)),
+            max_upload=int(env("GOVBOT_MAX_UPLOAD", cls.max_upload)),
+            upload_rate_per_min=int(env("GOVBOT_UPLOAD_RATE", cls.upload_rate_per_min)),
             llm_timeout=float(env("GOVBOT_LLM_TIMEOUT", cls.llm_timeout)),
             llm_url=env("GOVBOT_LLM_URL") or None,
             llm_service_key=env("GOVBOT_LLM_SERVICE_KEY") or None,

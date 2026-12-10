@@ -1,9 +1,10 @@
 """Command line: run the gateway and manage tenants and API keys.
 
     python -m govbot.gateway serve [--host 127.0.0.1] [--port 8100]
-    python -m govbot.gateway tenant add NAME --origin http://localhost:8000 [--origin ...] [--blocks text,table] [--form FILE.json] [--rate 120] [--quota 5000]
+    python -m govbot.gateway tenant add NAME --origin http://localhost:8000 [--origin ...] [--blocks text,table] [--inputs text,image,file] [--form FILE.json] [--rate 120] [--quota 5000]
     python -m govbot.gateway tenant list | enable ID | disable ID | origin ID URL
     python -m govbot.gateway tenant blocks ID text,table   (which block types the tenant may receive)
+    python -m govbot.gateway tenant inputs ID text,image,file   (which input types the tenant may send; default text only)
     python -m govbot.gateway tenant form ID FILE.json      (register what the LLM should know about the tenant's app: its form fields)
     python -m govbot.gateway key new TENANT_ID      (the secret is printed ONCE and only its hash is stored)
     python -m govbot.gateway key list TENANT_ID | revoke KEY_ID
@@ -32,6 +33,7 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("name")
     a.add_argument("--origin", action="append", required=True, help="allowed browser origin, e.g. http://localhost:8000")
     a.add_argument("--blocks", help="comma-separated block types this tenant may receive (default: text,table)")
+    a.add_argument("--inputs", help="comma-separated input types the tenant may send (default: text; add image,file to allow uploads)")
     a.add_argument("--form", help="JSON file describing the tenant's form for the LLM (same as `tenant form`)")
     a.add_argument("--rate", type=int, default=120, help="requests per minute")
     a.add_argument("--quota", type=int, default=5000, help="chat turns per day")
@@ -39,6 +41,9 @@ def build_parser() -> argparse.ArgumentParser:
     f = t.add_parser("form")
     f.add_argument("id")
     f.add_argument("file", help='JSON: {"forms": [{"id": "profile", "fields": [{"key": "full_name", "label": "Họ và tên", "type": "text"}, ...]}]}')
+    i = t.add_parser("inputs")
+    i.add_argument("id")
+    i.add_argument("inputs", help="comma-separated, e.g. text,image,file")
     b = t.add_parser("blocks")
     b.add_argument("id")
     b.add_argument("blocks", help="comma-separated, e.g. text,table")
@@ -91,7 +96,8 @@ def main(argv: list[str] | None = None) -> int:
             if args.sub == "add":
                 blocks = [b.strip() for b in args.blocks.split(",")] if args.blocks else None
                 schema = _read_form(args.form) if args.form else None
-                t = store.create_tenant(args.name, args.origin, blocks, args.rate, args.quota)
+                inputs = [x.strip() for x in args.inputs.split(",") if x.strip()] if args.inputs else None
+                t = store.create_tenant(args.name, args.origin, blocks, args.rate, args.quota, inputs)
                 if schema is not None:
                     store.set_form_schema(t.id, schema)
                 print(f"tenant created: {t.id}   origins: {', '.join(store.origins_of(t.id))}")
@@ -101,6 +107,12 @@ def main(argv: list[str] | None = None) -> int:
                     return 1
                 store.set_form_schema(args.id, _read_form(args.file))
                 print("form registered for", args.id)
+            elif args.sub == "inputs":
+                if not store.get_tenant(args.id):
+                    print("unknown tenant", args.id, file=sys.stderr)
+                    return 1
+                store.set_inputs(args.id, [x.strip() for x in args.inputs.split(",") if x.strip()])
+                print("inputs for", args.id + ":", ",".join(store.get_tenant(args.id).allowed_inputs))
             elif args.sub == "blocks":
                 if not store.get_tenant(args.id):
                     print("unknown tenant", args.id, file=sys.stderr)
@@ -111,7 +123,7 @@ def main(argv: list[str] | None = None) -> int:
                 for t in store.list_tenants():
                     n = sum(len(f.get("fields") or []) for f in (t.form_schema.get("forms") or []) if isinstance(f, dict))
                     print(f"{t.id}  {'active' if t.active else 'DISABLED'}  {t.name}  rate={t.rate_per_min}/min quota={t.daily_quota}/day  "
-                          f"blocks={','.join(t.allowed_blocks)}  form={n} fields  origins={','.join(store.origins_of(t.id))}")
+                          f"blocks={','.join(t.allowed_blocks)}  inputs={','.join(t.allowed_inputs)}  form={n} fields  origins={','.join(store.origins_of(t.id))}")
             elif args.sub in ("enable", "disable"):
                 store.set_active(args.id, args.sub == "enable")
                 print(args.sub + "d", args.id)

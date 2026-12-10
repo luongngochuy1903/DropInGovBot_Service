@@ -26,8 +26,9 @@ class FakeLlm:
             raise self.init_exc
         return InitResponse(session_id="llm_1", rule_version="t1")
 
-    async def chat(self, req):
+    async def chat(self, req, files=None):
         self.chat_calls.append(req)
+        self.chat_files = files
         if self.chat_exc:
             raise self.chat_exc
         return ChatResponse(output=self.output)

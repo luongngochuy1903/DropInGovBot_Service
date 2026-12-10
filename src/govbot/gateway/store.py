@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ..schema import BLOCK_TYPES, LLM_BLOCKS
+from ..schema import BLOCK_TYPES, INPUT_TYPES, LLM_BLOCKS
 
 _ORIGIN = re.compile(r"^https?://[A-Za-z0-9.\-]+(:\d{1,5})?$")
 
@@ -36,12 +36,30 @@ class Tenant:
     daily_quota: int
     active: bool
     form_schema: dict = field(default_factory=dict)   # what the tenant registered about its app for the LLM (may be empty)
+    allowed_inputs: list[str] = field(default_factory=lambda: ["text"])   # input tags the tenant may send; files/images are opt-in
 
 
 def known_blocks(blocks: list[str]) -> list[str]:
     """Drop block names this version no longer has (a database from an older version may list them); 'text' always stays."""
     kept = [b for b in dict.fromkeys(blocks) if b in BLOCK_TYPES]
     return kept if "text" in kept else ["text", *kept]
+
+
+def known_inputs(inputs: list[str]) -> list[str]:
+    kept = [i for i in dict.fromkeys(inputs) if i in INPUT_TYPES]
+    return kept if "text" in kept else ["text", *kept]
+
+
+@dataclass
+class Upload:
+    id: str
+    tenant_id: str
+    session_id: str
+    kind: str          # "image" | "file"
+    mime: str
+    name: str
+    size: int
+    data: bytes = b""
 
 
 @dataclass
@@ -61,7 +79,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS tenants (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, allowed_blocks TEXT NOT NULL,
   rate_per_min INTEGER NOT NULL DEFAULT 120, daily_quota INTEGER NOT NULL DEFAULT 5000,
-  active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, form_schema TEXT NOT NULL DEFAULT '{}');
+  active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, form_schema TEXT NOT NULL DEFAULT '{}', allowed_inputs TEXT NOT NULL DEFAULT '["text"]');
 CREATE TABLE IF NOT EXISTS tenant_origins (
   tenant_id TEXT NOT NULL REFERENCES tenants(id), origin TEXT NOT NULL, PRIMARY KEY (tenant_id, origin));
 CREATE INDEX IF NOT EXISTS ix_origin ON tenant_origins(origin);
@@ -72,6 +90,10 @@ CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, user_ref TEXT NOT NULL, origin TEXT NOT NULL,
   llm_session_id TEXT NOT NULL, catalogue TEXT NOT NULL, form_hash TEXT NOT NULL, created_at TEXT NOT NULL, expires_at INTEGER NOT NULL,
   init_json TEXT NOT NULL DEFAULT '{}');
+CREATE TABLE IF NOT EXISTS uploads (
+  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, session_id TEXT NOT NULL, kind TEXT NOT NULL, mime TEXT NOT NULL, name TEXT NOT NULL,
+  size INTEGER NOT NULL, data BLOB NOT NULL, created_at TEXT NOT NULL, expires_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_uploads_session ON uploads(session_id);
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, tenant_id TEXT, session_id TEXT,
   event TEXT NOT NULL, status TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '{}');
@@ -89,7 +111,8 @@ class Store:
         with self._conn() as c:
             c.executescript(SCHEMA)
             for ddl in ("ALTER TABLE sessions ADD COLUMN init_json TEXT NOT NULL DEFAULT '{}'",          # databases from older versions
-                        "ALTER TABLE tenants ADD COLUMN form_schema TEXT NOT NULL DEFAULT '{}'"):        # lack these columns
+                        "ALTER TABLE tenants ADD COLUMN form_schema TEXT NOT NULL DEFAULT '{}'",
+                        "ALTER TABLE tenants ADD COLUMN allowed_inputs TEXT NOT NULL DEFAULT '[\"text\"]'"):   # lack these columns
                 try:
                     c.execute(ddl)
                 except sqlite3.OperationalError:
@@ -105,7 +128,7 @@ class Store:
 
     # ---- tenants and keys (used by the CLI and the tests)
     def create_tenant(self, name: str, origins: list[str], blocks: list[str] | None = None,
-                      rate_per_min: int = 120, daily_quota: int = 5000) -> Tenant:
+                      rate_per_min: int = 120, daily_quota: int = 5000, inputs: list[str] | None = None) -> Tenant:
         blocks = list(dict.fromkeys(blocks or LLM_BLOCKS))
         bad = [b for b in blocks if b not in BLOCK_TYPES]
         if bad:
@@ -116,6 +139,8 @@ class Store:
             c.execute("INSERT INTO tenants(id,name,allowed_blocks,rate_per_min,daily_quota,created_at) VALUES(?,?,?,?,?,?)",
                       (tid, name, json.dumps(blocks), rate_per_min, daily_quota, _now()))
             c.executemany("INSERT OR IGNORE INTO tenant_origins VALUES(?,?)", [(tid, o) for o in norm])
+        if inputs:
+            self.set_inputs(tid, inputs)
         return self.get_tenant(tid)
 
     def add_origin(self, tenant_id: str, origin: str) -> None:
@@ -134,6 +159,14 @@ class Store:
         with self._conn() as c:
             c.execute("UPDATE tenants SET allowed_blocks=? WHERE id=?", (json.dumps(blocks), tenant_id))
 
+    def set_inputs(self, tenant_id: str, inputs: list[str]) -> None:
+        inputs = list(dict.fromkeys(inputs))
+        bad = [i for i in inputs if i not in INPUT_TYPES]
+        if bad or not inputs:
+            raise ValueError(f"unknown or empty input types: {bad or inputs} (known: {', '.join(INPUT_TYPES)})")
+        with self._conn() as c:
+            c.execute("UPDATE tenants SET allowed_inputs=? WHERE id=?", (json.dumps(known_inputs(inputs)), tenant_id))
+
     def set_form_schema(self, tenant_id: str, schema: dict) -> None:
         """Register what the LLM should know about this tenant's app (the field list its init call needs). Set by an admin, never by the widget."""
         if not isinstance(schema, dict):
@@ -143,8 +176,9 @@ class Store:
 
     def get_tenant(self, tenant_id: str) -> Tenant | None:
         with self._conn() as c:
-            r = c.execute("SELECT id,name,allowed_blocks,rate_per_min,daily_quota,active,form_schema FROM tenants WHERE id=?", (tenant_id,)).fetchone()
-        return Tenant(r[0], r[1], known_blocks(json.loads(r[2])), r[3], r[4], bool(r[5]), json.loads(r[6] or "{}")) if r else None
+            r = c.execute("SELECT id,name,allowed_blocks,rate_per_min,daily_quota,active,form_schema,allowed_inputs FROM tenants WHERE id=?", (tenant_id,)).fetchone()
+        return Tenant(r[0], r[1], known_blocks(json.loads(r[2])), r[3], r[4], bool(r[5]), json.loads(r[6] or "{}"),
+                                                                                                  known_inputs(json.loads(r[7] or '["text"]'))) if r else None
 
     def list_tenants(self) -> list[Tenant]:
         with self._conn() as c:
@@ -204,7 +238,27 @@ class Store:
 
     def purge_expired_sessions(self) -> int:
         with self._conn() as c:
+            c.execute("DELETE FROM uploads WHERE expires_at<?", (int(time.time()),))
             return c.execute("DELETE FROM sessions WHERE expires_at<?", (int(time.time()),)).rowcount
+
+    # ---- uploads (files and images the user attached; kept only while the chat session lives)
+    def add_upload(self, u: Upload, expires_at: int) -> None:
+        with self._conn() as c:
+            c.execute("INSERT INTO uploads(id,tenant_id,session_id,kind,mime,name,size,data,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                      (u.id, u.tenant_id, u.session_id, u.kind, u.mime, u.name, u.size, u.data, _now(), expires_at))
+
+    def get_upload(self, upload_id: str, session_id: str, tenant_id: str, with_data: bool = False) -> Upload | None:
+        """Only the owner session (and tenant) can see an upload; anything else looks like 'not found'."""
+        with self._conn() as c:
+            r = c.execute(f"SELECT id,tenant_id,session_id,kind,mime,name,size{',data' if with_data else ''} FROM uploads "
+                          "WHERE id=? AND session_id=? AND tenant_id=? AND expires_at>=?", (upload_id, session_id, tenant_id, int(time.time()))).fetchone()
+        return Upload(*r) if r else None
+
+    def upload_usage(self, session_id: str) -> tuple[int, int]:
+        """(number of files, total bytes) the session already holds."""
+        with self._conn() as c:
+            n, total = c.execute("SELECT COUNT(*), COALESCE(SUM(size),0) FROM uploads WHERE session_id=?", (session_id,)).fetchone()
+        return n, total
 
     # ---- audit
     def audit(self, event: str, status: str, tenant_id: str | None = None, session_id: str | None = None, detail: dict | None = None) -> None:
