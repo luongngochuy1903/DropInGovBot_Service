@@ -96,6 +96,101 @@ set GOVBOT_GATEWAY_URL= & set GOVBOT_SECRET_KEY= & set APP_DB_URL=sqlite:///data
 C:\test\1jack\app\.venv\Scripts\python C:\test\1jack\govbot\tests\e2e_widget.py shots
 ```
 
+## Chạy toàn bộ luồng với 3 repo
+
+Luồng đầy đủ cần ba ứng dụng chạy cùng lúc, mỗi cái một cửa sổ terminal:
+
+| Repo | Vai trò | Cổng |
+|---|---|---|
+| [`CoreGovBotLlm_Service`](https://github.com/luongngochuy1903/CoreGovBotLlm_Service) | LLM app (gọi mô hình qua OpenRouter) | 8010 |
+| `DropInGovBot_Service` (repo này) | Gateway GovBot (BE) và widget (FE) | 8100 |
+| [`MockAppForGovBot_Service`](https://github.com/luongngochuy1903/MockAppForGovBot_Service) | Ứng dụng chủ mẫu (thư mục `app/`) | 8000 |
+
+Giả định ba repo nằm cạnh nhau, ví dụ `C:\test\1jack\{CoreGovBotLlm_Service, govbot, app}`. Dòng chảy: trình duyệt → ứng dụng chủ (xin token) → gateway → LLM app → mô hình.
+Chỉ có gateway biết khóa của LLM app, chỉ có backend ứng dụng chủ biết khóa bí mật của GovBot; trình duyệt không thấy khóa nào.
+
+### Bước 0 — Tạo các khóa
+
+Cần bốn giá trị. Ba khóa tự tạo là chuỗi ngẫu nhiên (đừng dùng lại chuỗi mẫu):
+
+```
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+| Khóa | Dùng ở | Lấy từ đâu |
+|---|---|---|
+| `GOVBOT_LLM_API_KEY` | LLM app | khóa OpenRouter của bạn |
+| `GOVBOT_SERVICE_KEY` (LLM app) = `GOVBOT_LLM_SERVICE_KEY` (gateway) | LLM app và gateway, **cùng một giá trị** | tự tạo |
+| `GOVBOT_SIGNING_KEY` | gateway (ký token, ≥ 32 ký tự) | tự tạo |
+| `GOVBOT_SECRET_KEY` | ứng dụng chủ | bước 3 bên dưới (`key new`) |
+
+### Bước 1 — LLM app (cửa sổ 1)
+
+```
+cd C:\test\1jack\CoreGovBotLlm_Service
+python -m venv .venv
+.venv\Scripts\python -m pip install -e .
+copy .env.example .env                 # rồi điền GOVBOT_LLM_API_KEY và GOVBOT_SERVICE_KEY
+.venv\Scripts\python -m uvicorn govbot.app:app --host 127.0.0.1 --port 8010
+```
+
+Kiểm tra: `curl http://127.0.0.1:8010/health` trả `{"status":"ok"}`.
+
+### Bước 2 — Gateway (cửa sổ 2)
+
+```
+cd C:\test\1jack\govbot
+python -m venv .venv
+.venv\Scripts\python -m pip install -e ".[dev]"
+copy .env.example .env                 # điền GOVBOT_SIGNING_KEY và GOVBOT_LLM_SERVICE_KEY (trùng GOVBOT_SERVICE_KEY của LLM app)
+```
+
+Tạo tenant (một ứng dụng chủ = một tenant) với origin của ứng dụng chủ và mô tả biểu mẫu (hiện LLM app còn bắt buộc, xem mục "Mô tả ứng dụng cho LLM"), rồi tạo khóa bí mật cho ứng dụng chủ:
+
+```
+.venv\Scripts\python -m govbot.gateway tenant add "Sổ tay Đảng viên" --origin http://127.0.0.1:8000 --origin http://localhost:8000 --form examples\mockapp-form.json
+.venv\Scripts\python -m govbot.gateway key new <tenant_id>             # in khóa MỘT lần: chép vào GOVBOT_SECRET_KEY của ứng dụng chủ
+.venv\Scripts\python -m govbot.gateway serve --port 8100
+```
+
+Dòng đầu khi chạy phải là `[database: …]  [llm: http://127.0.0.1:8010]`. Nếu thấy `[llm: built-in stub]` thì `GOVBOT_LLM_URL` chưa được đặt.
+Tenant đã tạo từ phiên bản cũ: dùng `tenant blocks <tenant_id> text,table` (cho phép khối bảng) và `tenant form <tenant_id> examples\mockapp-form.json`; kiểm tra bằng `tenant list`.
+
+### Bước 3 — Ứng dụng chủ (cửa sổ 3)
+
+```
+cd C:\test\1jack\app
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m pip install -e ..\govbot                       # gói GovBot: phục vụ widget và lấy token
+copy .env.example .env                 # điền GOVBOT_GATEWAY_URL=http://127.0.0.1:8100 và GOVBOT_SECRET_KEY (khóa từ bước 2)
+.venv\Scripts\python -m uvicorn backend.main:app --port 8000
+```
+
+### Bước 4 — Thử
+
+1. Mở `http://127.0.0.1:8000`, đăng nhập, mở một biểu mẫu và bấm nút GovBot.
+2. Gõ `toi ten la Luong ngoc huy, toi sinh nam 2005`.
+3. Kết quả mong đợi: bảng "Thông tin tôi đọc được" (cột Trường · Giá trị). Biểu mẫu của ứng dụng chủ **không** bị thay đổi: widget chỉ hiển thị, việc thực hiện thuộc về phía LLM.
+
+Lưu ý về LLM app hiện tại: nó chỉ trích xuất giá trị cho các trường của biểu mẫu đã đăng ký, nên tin nhắn không chứa giá trị nào (chào hỏi, "ok?") nhận một câu cố định "Đồng chí có thể xem lại phiếu…". Đây là giới hạn của LLM app, không phải lỗi của GovBot.
+
+Chạy nhanh toàn bộ với dữ liệu tạm (tự khởi động cả ba, chạy kiểm thử trình duyệt, rồi dọn dẹp; đọc khóa của LLM app lúc chạy, không in ra):
+
+```
+bash scripts/full_flow.sh
+```
+
+### Lỗi thường gặp
+
+| Hiện tượng | Nguyên nhân và cách xử lý |
+|---|---|
+| `502` ở `/api/govbot/token` của ứng dụng chủ | gateway chưa chạy, `GOVBOT_GATEWAY_URL` sai, hoặc `GOVBOT_SECRET_KEY` không thuộc tenant nào (kiểm tra DB mà gateway in ra ở dòng `[database: …]`) |
+| `502` ở `/v1/session` của gateway | gateway không tạo được phiên với LLM app: LLM app chưa chạy, `GOVBOT_LLM_SERVICE_KEY` không khớp, hoặc tenant chưa đăng ký biểu mẫu (`tenant list` phải cho `form=5 fields`) |
+| `403 origin_not_allowed` | origin của ứng dụng chủ chưa nằm trong tenant: `tenant origin <tenant_id> http://127.0.0.1:8000` |
+| Kết quả hiện chữ thay vì bảng | tenant chưa cho phép khối `table`: `tenant blocks <tenant_id> text,table` |
+| `[Errno 10048]` khi chạy | cổng đã có tiến trình khác dùng (thường là bản chạy trước chưa tắt) |
+
 ## Gateway (GovBot BE)
 
 Dịch vụ riêng mà widget gọi tới (FastAPI). Với mỗi yêu cầu nó kiểm tra: khóa/token → tenant còn hoạt động → origin → giới hạn tần suất → hạn mức ngày → kích thước → quyền sở hữu phiên.
