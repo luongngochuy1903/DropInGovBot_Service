@@ -1,0 +1,15 @@
+{
+  "forms": [
+    {
+      "id": "profile",
+      "title": "Cập nhật thông tin đảng viên",
+      "fields": [
+        { "key": "full_name", "label": "Họ và tên khai sinh", "type": "text", "maxLength": 100 },
+        { "key": "dob", "label": "Ngày sinh", "type": "date", "notFuture": true },
+        { "key": "gender", "label": "Giới tính", "type": "select", "options": ["Nam", "Nữ"] },
+        { "key": "cccd", "label": "Số CCCD", "type": "text", "pattern": "^[0-9]{12}$" },
+        { "key": "phone", "label": "Số điện thoại", "type": "text", "pattern": "^0[0-9]{9}$" }
+      ]
+    }
+  ]
+}

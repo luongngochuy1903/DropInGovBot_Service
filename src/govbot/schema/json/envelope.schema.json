@@ -1,97 +1,5 @@
 {
   "$defs": {
-    "ChoiceBlock": {
-      "additionalProperties": false,
-      "description": "Quick-reply buttons.",
-      "properties": {
-        "options": {
-          "items": {
-            "$ref": "#/$defs/Option"
-          },
-          "maxItems": 6,
-          "minItems": 2,
-          "title": "Options",
-          "type": "array"
-        },
-        "prompt": {
-          "maxLength": 500,
-          "minLength": 1,
-          "title": "Prompt",
-          "type": "string"
-        },
-        "type": {
-          "const": "choice",
-          "title": "Type",
-          "type": "string"
-        }
-      },
-      "required": [
-        "type",
-        "prompt",
-        "options"
-      ],
-      "title": "ChoiceBlock",
-      "type": "object"
-    },
-    "ConfirmBlock": {
-      "additionalProperties": false,
-      "description": "Asks the user to approve one or more actions (listed by id in the envelope's actions).",
-      "properties": {
-        "action_ids": {
-          "items": {
-            "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,63}$",
-            "type": "string"
-          },
-          "maxItems": 10,
-          "minItems": 1,
-          "title": "Action Ids",
-          "type": "array"
-        },
-        "cancel_label": {
-          "default": "Hủy",
-          "maxLength": 40,
-          "title": "Cancel Label",
-          "type": "string"
-        },
-        "confirm_label": {
-          "default": "Xác nhận",
-          "maxLength": 40,
-          "title": "Confirm Label",
-          "type": "string"
-        },
-        "summary": {
-          "anyOf": [
-            {
-              "maxLength": 1000,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Summary"
-        },
-        "title": {
-          "maxLength": 200,
-          "minLength": 1,
-          "title": "Title",
-          "type": "string"
-        },
-        "type": {
-          "const": "confirm",
-          "title": "Type",
-          "type": "string"
-        }
-      },
-      "required": [
-        "type",
-        "title",
-        "action_ids"
-      ],
-      "title": "ConfirmBlock",
-      "type": "object"
-    },
     "ErrorBlock": {
       "additionalProperties": false,
       "properties": {
@@ -132,354 +40,6 @@
       "title": "ErrorBlock",
       "type": "object"
     },
-    "FieldItem": {
-      "additionalProperties": false,
-      "properties": {
-        "confidence": {
-          "maximum": 1,
-          "minimum": 0,
-          "title": "Confidence",
-          "type": "number"
-        },
-        "field_key": {
-          "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,63}$",
-          "title": "Field Key",
-          "type": "string"
-        },
-        "label": {
-          "anyOf": [
-            {
-              "maxLength": 200,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Label"
-        },
-        "source": {
-          "enum": [
-            "text",
-            "image",
-            "voice",
-            "context"
-          ],
-          "title": "Source",
-          "type": "string"
-        },
-        "value": {
-          "anyOf": [
-            {
-              "maxLength": 2000,
-              "type": "string"
-            },
-            {
-              "items": {
-                "maxLength": 500,
-                "type": "string"
-              },
-              "maxItems": 50,
-              "type": "array"
-            }
-          ],
-          "title": "Value"
-        }
-      },
-      "required": [
-        "field_key",
-        "value",
-        "confidence",
-        "source"
-      ],
-      "title": "FieldItem",
-      "type": "object"
-    },
-    "FieldProposalBlock": {
-      "additionalProperties": false,
-      "description": "Values the bot extracted; the user reviews them before anything is written to the form.",
-      "properties": {
-        "form_id": {
-          "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,63}$",
-          "title": "Form Id",
-          "type": "string"
-        },
-        "items": {
-          "items": {
-            "$ref": "#/$defs/FieldItem"
-          },
-          "maxItems": 50,
-          "minItems": 1,
-          "title": "Items",
-          "type": "array"
-        },
-        "type": {
-          "const": "field_proposal",
-          "title": "Type",
-          "type": "string"
-        }
-      },
-      "required": [
-        "type",
-        "form_id",
-        "items"
-      ],
-      "title": "FieldProposalBlock",
-      "type": "object"
-    },
-    "FillFields": {
-      "additionalProperties": false,
-      "description": "Write values into the form. Always needs the user's confirmation.",
-      "properties": {
-        "form_id": {
-          "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,63}$",
-          "title": "Form Id",
-          "type": "string"
-        },
-        "id": {
-          "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,63}$",
-          "title": "Id",
-          "type": "string"
-        },
-        "requires_confirm": {
-          "const": true,
-          "default": true,
-          "title": "Requires Confirm",
-          "type": "boolean"
-        },
-        "type": {
-          "const": "fill_fields",
-          "title": "Type",
-          "type": "string"
-        },
-        "values": {
-          "additionalProperties": {
-            "anyOf": [
-              {
-                "maxLength": 2000,
-                "type": "string"
-              },
-              {
-                "items": {
-                  "maxLength": 500,
-                  "type": "string"
-                },
-                "maxItems": 50,
-                "type": "array"
-              }
-            ]
-          },
-          "maxProperties": 100,
-          "minProperties": 1,
-          "title": "Values",
-          "type": "object"
-        }
-      },
-      "required": [
-        "id",
-        "type",
-        "form_id",
-        "values"
-      ],
-      "title": "FillFields",
-      "type": "object"
-    },
-    "FocusField": {
-      "additionalProperties": false,
-      "properties": {
-        "field_key": {
-          "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,63}$",
-          "title": "Field Key",
-          "type": "string"
-        },
-        "form_id": {
-          "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,63}$",
-          "title": "Form Id",
-          "type": "string"
-        },
-        "id": {
-          "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,63}$",
-          "title": "Id",
-          "type": "string"
-        },
-        "requires_confirm": {
-          "default": false,
-          "title": "Requires Confirm",
-          "type": "boolean"
-        },
-        "type": {
-          "const": "focus_field",
-          "title": "Type",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "type",
-        "form_id",
-        "field_key"
-      ],
-      "title": "FocusField",
-      "type": "object"
-    },
-    "GotoStep": {
-      "additionalProperties": false,
-      "properties": {
-        "form_id": {
-          "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,63}$",
-          "title": "Form Id",
-          "type": "string"
-        },
-        "id": {
-          "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,63}$",
-          "title": "Id",
-          "type": "string"
-        },
-        "requires_confirm": {
-          "default": false,
-          "title": "Requires Confirm",
-          "type": "boolean"
-        },
-        "step": {
-          "minimum": 1,
-          "title": "Step",
-          "type": "integer"
-        },
-        "type": {
-          "const": "goto_step",
-          "title": "Type",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "type",
-        "form_id",
-        "step"
-      ],
-      "title": "GotoStep",
-      "type": "object"
-    },
-    "GuideStepBlock": {
-      "additionalProperties": false,
-      "description": "Points the user to the next step of the form.",
-      "properties": {
-        "field_keys": {
-          "items": {
-            "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,63}$",
-            "type": "string"
-          },
-          "maxItems": 50,
-          "title": "Field Keys",
-          "type": "array"
-        },
-        "form_id": {
-          "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,63}$",
-          "title": "Form Id",
-          "type": "string"
-        },
-        "instruction": {
-          "maxLength": 500,
-          "minLength": 1,
-          "title": "Instruction",
-          "type": "string"
-        },
-        "step": {
-          "minimum": 1,
-          "title": "Step",
-          "type": "integer"
-        },
-        "title": {
-          "maxLength": 200,
-          "minLength": 1,
-          "title": "Title",
-          "type": "string"
-        },
-        "type": {
-          "const": "guide_step",
-          "title": "Type",
-          "type": "string"
-        }
-      },
-      "required": [
-        "type",
-        "form_id",
-        "step",
-        "title",
-        "instruction"
-      ],
-      "title": "GuideStepBlock",
-      "type": "object"
-    },
-    "InfoCardBlock": {
-      "additionalProperties": false,
-      "description": "Knowledge answer with its sources (used from the knowledge-base phase).",
-      "properties": {
-        "body": {
-          "maxLength": 2000,
-          "minLength": 1,
-          "title": "Body",
-          "type": "string"
-        },
-        "sources": {
-          "items": {
-            "$ref": "#/$defs/InfoSource"
-          },
-          "maxItems": 5,
-          "title": "Sources",
-          "type": "array"
-        },
-        "title": {
-          "maxLength": 200,
-          "minLength": 1,
-          "title": "Title",
-          "type": "string"
-        },
-        "type": {
-          "const": "info_card",
-          "title": "Type",
-          "type": "string"
-        }
-      },
-      "required": [
-        "type",
-        "title",
-        "body"
-      ],
-      "title": "InfoCardBlock",
-      "type": "object"
-    },
-    "InfoSource": {
-      "additionalProperties": false,
-      "properties": {
-        "title": {
-          "maxLength": 200,
-          "minLength": 1,
-          "title": "Title",
-          "type": "string"
-        },
-        "url": {
-          "anyOf": [
-            {
-              "maxLength": 500,
-              "pattern": "^https://\\S+$",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Url"
-        }
-      },
-      "required": [
-        "title"
-      ],
-      "title": "InfoSource",
-      "type": "object"
-    },
     "Meta": {
       "additionalProperties": false,
       "properties": {
@@ -512,213 +72,6 @@
         }
       },
       "title": "Meta",
-      "type": "object"
-    },
-    "Navigate": {
-      "additionalProperties": false,
-      "properties": {
-        "id": {
-          "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,63}$",
-          "title": "Id",
-          "type": "string"
-        },
-        "requires_confirm": {
-          "default": false,
-          "title": "Requires Confirm",
-          "type": "boolean"
-        },
-        "screen": {
-          "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,63}$",
-          "title": "Screen",
-          "type": "string"
-        },
-        "type": {
-          "const": "navigate",
-          "title": "Type",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "type",
-        "screen"
-      ],
-      "title": "Navigate",
-      "type": "object"
-    },
-    "OpenUrl": {
-      "additionalProperties": false,
-      "description": "Open an external page. The gateway additionally checks the host's URL allowlist.",
-      "properties": {
-        "id": {
-          "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,63}$",
-          "title": "Id",
-          "type": "string"
-        },
-        "requires_confirm": {
-          "const": true,
-          "default": true,
-          "title": "Requires Confirm",
-          "type": "boolean"
-        },
-        "type": {
-          "const": "open_url",
-          "title": "Type",
-          "type": "string"
-        },
-        "url": {
-          "maxLength": 500,
-          "pattern": "^https://\\S+$",
-          "title": "Url",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "type",
-        "url"
-      ],
-      "title": "OpenUrl",
-      "type": "object"
-    },
-    "Option": {
-      "additionalProperties": false,
-      "properties": {
-        "label": {
-          "maxLength": 200,
-          "minLength": 1,
-          "title": "Label",
-          "type": "string"
-        },
-        "value": {
-          "maxLength": 200,
-          "minLength": 1,
-          "title": "Value",
-          "type": "string"
-        }
-      },
-      "required": [
-        "value",
-        "label"
-      ],
-      "title": "Option",
-      "type": "object"
-    },
-    "ProgressBlock": {
-      "additionalProperties": false,
-      "properties": {
-        "completed_steps": {
-          "minimum": 0,
-          "title": "Completed Steps",
-          "type": "integer"
-        },
-        "form_id": {
-          "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,63}$",
-          "title": "Form Id",
-          "type": "string"
-        },
-        "missing_required": {
-          "items": {
-            "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,63}$",
-            "type": "string"
-          },
-          "maxItems": 100,
-          "title": "Missing Required",
-          "type": "array"
-        },
-        "steps": {
-          "items": {
-            "$ref": "#/$defs/StepProgress"
-          },
-          "maxItems": 50,
-          "title": "Steps",
-          "type": "array"
-        },
-        "total_steps": {
-          "minimum": 1,
-          "title": "Total Steps",
-          "type": "integer"
-        },
-        "type": {
-          "const": "progress",
-          "title": "Type",
-          "type": "string"
-        }
-      },
-      "required": [
-        "type",
-        "form_id",
-        "completed_steps",
-        "total_steps"
-      ],
-      "title": "ProgressBlock",
-      "type": "object"
-    },
-    "QuestionBlock": {
-      "additionalProperties": false,
-      "description": "Ask for one missing or ambiguous field, with a typed input.",
-      "properties": {
-        "field_key": {
-          "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,63}$",
-          "title": "Field Key",
-          "type": "string"
-        },
-        "form_id": {
-          "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,63}$",
-          "title": "Form Id",
-          "type": "string"
-        },
-        "input": {
-          "enum": [
-            "text",
-            "textarea",
-            "select",
-            "radio",
-            "multi",
-            "date",
-            "month",
-            "time",
-            "check"
-          ],
-          "title": "Input",
-          "type": "string"
-        },
-        "options": {
-          "items": {
-            "$ref": "#/$defs/Option"
-          },
-          "maxItems": 100,
-          "title": "Options",
-          "type": "array"
-        },
-        "prompt": {
-          "maxLength": 500,
-          "minLength": 1,
-          "title": "Prompt",
-          "type": "string"
-        },
-        "suggestions": {
-          "items": {
-            "type": "string"
-          },
-          "maxItems": 6,
-          "title": "Suggestions",
-          "type": "array"
-        },
-        "type": {
-          "const": "question",
-          "title": "Type",
-          "type": "string"
-        }
-      },
-      "required": [
-        "type",
-        "form_id",
-        "field_key",
-        "prompt",
-        "input"
-      ],
-      "title": "QuestionBlock",
       "type": "object"
     },
     "StatusBlock": {
@@ -759,74 +112,57 @@
       "title": "StatusBlock",
       "type": "object"
     },
-    "StepProgress": {
+    "TableBlock": {
       "additionalProperties": false,
+      "description": "A small table: a list of records, a comparison, the values the LLM understood. Cells are plain text (never HTML).",
       "properties": {
-        "done": {
-          "title": "Done",
-          "type": "boolean"
-        },
-        "missing": {
+        "columns": {
           "items": {
-            "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,63}$",
+            "maxLength": 100,
+            "minLength": 1,
             "type": "string"
           },
-          "maxItems": 50,
-          "title": "Missing",
+          "maxItems": 12,
+          "minItems": 1,
+          "title": "Columns",
           "type": "array"
         },
-        "step": {
-          "minimum": 1,
-          "title": "Step",
-          "type": "integer"
+        "rows": {
+          "items": {
+            "items": {
+              "maxLength": 500,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "maxItems": 100,
+          "title": "Rows",
+          "type": "array"
         },
         "title": {
-          "maxLength": 200,
-          "minLength": 1,
-          "title": "Title",
-          "type": "string"
-        }
-      },
-      "required": [
-        "step",
-        "title",
-        "done"
-      ],
-      "title": "StepProgress",
-      "type": "object"
-    },
-    "SubmitForm": {
-      "additionalProperties": false,
-      "description": "Submit the form. Always needs the user's confirmation.",
-      "properties": {
-        "form_id": {
-          "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,63}$",
-          "title": "Form Id",
-          "type": "string"
-        },
-        "id": {
-          "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,63}$",
-          "title": "Id",
-          "type": "string"
-        },
-        "requires_confirm": {
-          "const": true,
-          "default": true,
-          "title": "Requires Confirm",
-          "type": "boolean"
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
         },
         "type": {
-          "const": "submit_form",
+          "const": "table",
           "title": "Type",
           "type": "string"
         }
       },
       "required": [
-        "id",
         "type",
-        "form_id"
+        "columns"
       ],
-      "title": "SubmitForm",
+      "title": "TableBlock",
       "type": "object"
     },
     "TextBlock": {
@@ -851,129 +187,18 @@
       ],
       "title": "TextBlock",
       "type": "object"
-    },
-    "ValidationIssue": {
-      "additionalProperties": false,
-      "properties": {
-        "field_key": {
-          "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,63}$",
-          "title": "Field Key",
-          "type": "string"
-        },
-        "message": {
-          "maxLength": 300,
-          "minLength": 1,
-          "title": "Message",
-          "type": "string"
-        },
-        "step": {
-          "anyOf": [
-            {
-              "minimum": 1,
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Step"
-        }
-      },
-      "required": [
-        "field_key",
-        "message"
-      ],
-      "title": "ValidationIssue",
-      "type": "object"
-    },
-    "ValidationIssuesBlock": {
-      "additionalProperties": false,
-      "properties": {
-        "form_id": {
-          "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,63}$",
-          "title": "Form Id",
-          "type": "string"
-        },
-        "issues": {
-          "items": {
-            "$ref": "#/$defs/ValidationIssue"
-          },
-          "maxItems": 50,
-          "minItems": 1,
-          "title": "Issues",
-          "type": "array"
-        },
-        "type": {
-          "const": "validation_issues",
-          "title": "Type",
-          "type": "string"
-        }
-      },
-      "required": [
-        "type",
-        "form_id",
-        "issues"
-      ],
-      "title": "ValidationIssuesBlock",
-      "type": "object"
     }
   },
   "additionalProperties": false,
   "properties": {
-    "actions": {
-      "items": {
-        "discriminator": {
-          "mapping": {
-            "fill_fields": "#/$defs/FillFields",
-            "focus_field": "#/$defs/FocusField",
-            "goto_step": "#/$defs/GotoStep",
-            "navigate": "#/$defs/Navigate",
-            "open_url": "#/$defs/OpenUrl",
-            "submit_form": "#/$defs/SubmitForm"
-          },
-          "propertyName": "type"
-        },
-        "oneOf": [
-          {
-            "$ref": "#/$defs/FillFields"
-          },
-          {
-            "$ref": "#/$defs/GotoStep"
-          },
-          {
-            "$ref": "#/$defs/FocusField"
-          },
-          {
-            "$ref": "#/$defs/SubmitForm"
-          },
-          {
-            "$ref": "#/$defs/Navigate"
-          },
-          {
-            "$ref": "#/$defs/OpenUrl"
-          }
-        ]
-      },
-      "maxItems": 10,
-      "title": "Actions",
-      "type": "array"
-    },
     "blocks": {
       "items": {
         "discriminator": {
           "mapping": {
-            "choice": "#/$defs/ChoiceBlock",
-            "confirm": "#/$defs/ConfirmBlock",
             "error": "#/$defs/ErrorBlock",
-            "field_proposal": "#/$defs/FieldProposalBlock",
-            "guide_step": "#/$defs/GuideStepBlock",
-            "info_card": "#/$defs/InfoCardBlock",
-            "progress": "#/$defs/ProgressBlock",
-            "question": "#/$defs/QuestionBlock",
             "status": "#/$defs/StatusBlock",
-            "text": "#/$defs/TextBlock",
-            "validation_issues": "#/$defs/ValidationIssuesBlock"
+            "table": "#/$defs/TableBlock",
+            "text": "#/$defs/TextBlock"
           },
           "propertyName": "type"
         },
@@ -982,28 +207,7 @@
             "$ref": "#/$defs/TextBlock"
           },
           {
-            "$ref": "#/$defs/FieldProposalBlock"
-          },
-          {
-            "$ref": "#/$defs/QuestionBlock"
-          },
-          {
-            "$ref": "#/$defs/ConfirmBlock"
-          },
-          {
-            "$ref": "#/$defs/ChoiceBlock"
-          },
-          {
-            "$ref": "#/$defs/ValidationIssuesBlock"
-          },
-          {
-            "$ref": "#/$defs/ProgressBlock"
-          },
-          {
-            "$ref": "#/$defs/GuideStepBlock"
-          },
-          {
-            "$ref": "#/$defs/InfoCardBlock"
+            "$ref": "#/$defs/TableBlock"
           },
           {
             "$ref": "#/$defs/StatusBlock"

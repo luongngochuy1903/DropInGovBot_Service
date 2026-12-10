@@ -18,7 +18,7 @@ def make_client():
 
 def test_widget_files_are_served_with_javascript_mime_and_no_cache():
     c = make_client()
-    for name in ("widget.js", "core.js", "blocks.js", "styles.js", "mock-transport.js", "http-transport.js"):
+    for name in ("widget.js", "core.js", "blocks.js", "styles.js", "demo-transport.js", "http-transport.js"):
         r = c.get(f"/govbot/{name}")
         assert r.status_code == 200, name
         assert "javascript" in r.headers["content-type"], name
@@ -40,5 +40,5 @@ def test_custom_mount_path_and_script_tag():
 
 def test_every_module_the_widget_imports_ships_in_the_package():
     text = (WEB_DIR / "widget.js").read_text("utf-8")
-    for name in ("core.js", "blocks.js", "styles.js", "mock-transport.js", "http-transport.js"):
+    for name in ("core.js", "blocks.js", "styles.js", "demo-transport.js", "http-transport.js"):
         assert f"./{name}" in text and (WEB_DIR / name).exists()

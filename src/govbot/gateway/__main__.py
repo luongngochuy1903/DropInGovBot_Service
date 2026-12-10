@@ -1,8 +1,10 @@
 """Command line: run the gateway and manage tenants and API keys.
 
     python -m govbot.gateway serve [--host 127.0.0.1] [--port 8100]
-    python -m govbot.gateway tenant add NAME --origin http://localhost:8000 [--origin ...] [--blocks text,question,...] [--rate 120] [--quota 5000]
+    python -m govbot.gateway tenant add NAME --origin http://localhost:8000 [--origin ...] [--blocks text,table] [--form FILE.json] [--rate 120] [--quota 5000]
     python -m govbot.gateway tenant list | enable ID | disable ID | origin ID URL
+    python -m govbot.gateway tenant blocks ID text,table   (which block types the tenant may receive)
+    python -m govbot.gateway tenant form ID FILE.json      (register what the LLM should know about the tenant's app: its form fields)
     python -m govbot.gateway key new TENANT_ID      (the secret is printed ONCE and only its hash is stored)
     python -m govbot.gateway key list TENANT_ID | revoke KEY_ID
     python -m govbot.gateway audit [--tenant ID] [--event chat] [--limit 20]
@@ -12,7 +14,7 @@ import json
 import os
 import sys
 
-from .config import Settings
+from .config import Settings, load_env
 from .security import hash_api_key, key_hint, new_api_key
 from .store import Store
 
@@ -29,10 +31,17 @@ def build_parser() -> argparse.ArgumentParser:
     a = t.add_parser("add")
     a.add_argument("name")
     a.add_argument("--origin", action="append", required=True, help="allowed browser origin, e.g. http://localhost:8000")
-    a.add_argument("--blocks", help="comma-separated block types this tenant may receive (default: all)")
+    a.add_argument("--blocks", help="comma-separated block types this tenant may receive (default: text,table)")
+    a.add_argument("--form", help="JSON file describing the tenant's form for the LLM (same as `tenant form`)")
     a.add_argument("--rate", type=int, default=120, help="requests per minute")
     a.add_argument("--quota", type=int, default=5000, help="chat turns per day")
     t.add_parser("list")
+    f = t.add_parser("form")
+    f.add_argument("id")
+    f.add_argument("file", help='JSON: {"forms": [{"id": "profile", "fields": [{"key": "full_name", "label": "Họ và tên", "type": "text"}, ...]}]}')
+    b = t.add_parser("blocks")
+    b.add_argument("id")
+    b.add_argument("blocks", help="comma-separated, e.g. text,table")
     for name in ("enable", "disable"):
         t.add_parser(name).add_argument("id")
     o = t.add_parser("origin")
@@ -51,25 +60,58 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _read_form(path: str) -> dict:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, json.JSONDecodeError) as e:
+        raise ValueError(f"cannot read {path}: {e}") from None
+    if not isinstance(data, dict) or not isinstance(data.get("forms"), list):
+        raise ValueError('the form file must look like {"forms": [{"id": ..., "fields": [...]}]}')
+    return data
+
+
 def main(argv: list[str] | None = None) -> int:
+    load_env()                                   # GOVBOT_* settings may live in a .env next to where the command is run
     args = build_parser().parse_args(argv)
     if args.cmd == "serve":
         import uvicorn
 
         from .app import create_app
-        uvicorn.run(create_app(Settings.from_env()), host=args.host, port=args.port)
+        settings = Settings.from_env()
+        print(f"[database: {os.path.abspath(settings.db_path)}]  [llm: {settings.llm_url or 'built-in stub'}]", file=sys.stderr)
+        uvicorn.run(create_app(settings), host=args.host, port=args.port)
         return 0
 
-    store = Store(os.environ.get("GOVBOT_DB", Settings.db_path))
+    db_path = os.path.abspath(os.environ.get("GOVBOT_DB", Settings.db_path))
+    print(f"[database: {db_path}]", file=sys.stderr)        # shown so a wrong folder or .env is obvious
+    store = Store(db_path)
     try:
         if args.cmd == "tenant":
             if args.sub == "add":
                 blocks = [b.strip() for b in args.blocks.split(",")] if args.blocks else None
+                schema = _read_form(args.form) if args.form else None
                 t = store.create_tenant(args.name, args.origin, blocks, args.rate, args.quota)
+                if schema is not None:
+                    store.set_form_schema(t.id, schema)
                 print(f"tenant created: {t.id}   origins: {', '.join(store.origins_of(t.id))}")
+            elif args.sub == "form":
+                if not store.get_tenant(args.id):
+                    print("unknown tenant", args.id, file=sys.stderr)
+                    return 1
+                store.set_form_schema(args.id, _read_form(args.file))
+                print("form registered for", args.id)
+            elif args.sub == "blocks":
+                if not store.get_tenant(args.id):
+                    print("unknown tenant", args.id, file=sys.stderr)
+                    return 1
+                store.set_blocks(args.id, [b.strip() for b in args.blocks.split(",") if b.strip()])
+                print("blocks for", args.id + ":", ",".join(store.get_tenant(args.id).allowed_blocks))
             elif args.sub == "list":
                 for t in store.list_tenants():
-                    print(f"{t.id}  {'active' if t.active else 'DISABLED'}  {t.name}  rate={t.rate_per_min}/min quota={t.daily_quota}/day  origins={','.join(store.origins_of(t.id))}")
+                    n = sum(len(f.get("fields") or []) for f in (t.form_schema.get("forms") or []) if isinstance(f, dict))
+                    print(f"{t.id}  {'active' if t.active else 'DISABLED'}  {t.name}  rate={t.rate_per_min}/min quota={t.daily_quota}/day  "
+                          f"blocks={','.join(t.allowed_blocks)}  form={n} fields  origins={','.join(store.origins_of(t.id))}")
             elif args.sub in ("enable", "disable"):
                 store.set_active(args.id, args.sub == "enable")
                 print(args.sub + "d", args.id)

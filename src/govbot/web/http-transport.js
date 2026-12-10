@@ -1,9 +1,10 @@
-/* HTTP transport: talks to the GovBot gateway. Same contract as the mock transport:  send({ text?, event?, context }) -> envelope.
+/* HTTP transport: talks to the GovBot gateway. Same contract as the demo transport:  send({ inputs }) -> envelope.
  *
- *   createHttpTransport({ url: 'https://gateway.example', getToken: async () => token, adapter })
+ *   createHttpTransport({ url: 'https://gateway.example', getToken: async () => token })
  *
  * The widget never holds the host's secret key. It asks the host app (getToken) for a short-lived token, starts a gateway
- * session with the host's form description, then sends one request per turn. Recoverable problems are handled here:
+ * session, then sends one request per turn. Everything the user gives travels as tagged parts: [{ type: 'text', text }].
+ * Recoverable problems are handled here:
  *   token_expired / token_invalid  -> ask the host for a new token and retry once
  *   session_not_found              -> start a new gateway session and retry once
  *   rate_limited / quota_exceeded  -> answered with an error block (not an exception), so the user sees why
@@ -18,23 +19,14 @@ export class GatewayError extends Error {
 
 const cut = (s, n) => (typeof s === 'string' && s.length > n ? s.slice(0, n) : s);
 
-/** The gateway caps message lengths; trim what the host reports back so one long error never blocks a turn. */
-function slimEvent(ev) {
-  if (!ev || !Array.isArray(ev.results)) return ev;
-  return {
-    ...ev,
-    results: ev.results.map(r => ({
-      id: r.id, type: r.type, ok: !!r.ok, error: cut(r.error, 300),
-      errors: (r.errors || []).slice(0, 50).map(x => ({ field_key: cut(String(x.field_key || ''), 64), message: cut(String(x.message || ''), 300), step: x.step })),
-    })),
-  };
-}
+/** The gateway caps lengths: trim text parts so one long message never blocks a turn. Other tags pass through untouched. */
+const slim = parts => (Array.isArray(parts) ? parts : []).map(p => (p && p.type === 'text' ? { type: 'text', text: cut(String(p.text ?? ''), 4000) } : p));
 
 const errorEnvelope = (code, message, retryable) => ({
-  v: 1, turn_id: `local_${Date.now().toString(36)}`, blocks: [{ type: 'error', code, message, retryable }], actions: [], meta: { language: 'vi' },
+  v: 1, turn_id: `local_${Date.now().toString(36)}`, blocks: [{ type: 'error', code, message, retryable }], meta: { language: 'vi' },
 });
 
-export function createHttpTransport({ url, getToken, adapter, fetchImpl, locale = 'vi-VN' }) {
+export function createHttpTransport({ url, getToken, fetchImpl, locale = 'vi-VN' }) {
   if (!url || typeof getToken !== 'function') throw new Error('createHttpTransport: url and getToken are required');
   const base = String(url).replace(/\/+$/, '');
   const doFetch = fetchImpl || ((...a) => globalThis.fetch(...a));
@@ -57,14 +49,14 @@ export function createHttpTransport({ url, getToken, adapter, fetchImpl, locale 
   async function ensureSession() {
     if (!token) token = await getToken();
     if (!sessionId) {
-      const r = await call('/v1/session', { formSchema: adapter.describeForms(), locale });
+      const r = await call('/v1/session', { locale });
       sessionId = r.govbotSessionId;
     }
   }
 
-  async function turn({ text = '', event, context = {} }) {
+  async function turn({ inputs }) {
     await ensureSession();
-    return call('/v1/chat', { govbotSessionId: sessionId, text: cut(text, 4000), event: slimEvent(event), context });
+    return call('/v1/chat', { govbotSessionId: sessionId, inputs: slim(inputs) });
   }
 
   return {

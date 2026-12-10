@@ -6,11 +6,11 @@ import sqlite3
 import threading
 import time
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ..schema import BLOCK_TYPES
+from ..schema import BLOCK_TYPES, LLM_BLOCKS
 
 _ORIGIN = re.compile(r"^https?://[A-Za-z0-9.\-]+(:\d{1,5})?$")
 
@@ -35,6 +35,13 @@ class Tenant:
     rate_per_min: int
     daily_quota: int
     active: bool
+    form_schema: dict = field(default_factory=dict)   # what the tenant registered about its app for the LLM (may be empty)
+
+
+def known_blocks(blocks: list[str]) -> list[str]:
+    """Drop block names this version no longer has (a database from an older version may list them); 'text' always stays."""
+    kept = [b for b in dict.fromkeys(blocks) if b in BLOCK_TYPES]
+    return kept if "text" in kept else ["text", *kept]
 
 
 @dataclass
@@ -47,13 +54,14 @@ class Session:
     catalogue: list[str]
     form_hash: str
     expires_at: int
+    init_json: str = "{}"          # the InitRequest sent to the LLM app, kept so a lost LLM session can be re-created
 
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tenants (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, allowed_blocks TEXT NOT NULL,
   rate_per_min INTEGER NOT NULL DEFAULT 120, daily_quota INTEGER NOT NULL DEFAULT 5000,
-  active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL);
+  active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, form_schema TEXT NOT NULL DEFAULT '{}');
 CREATE TABLE IF NOT EXISTS tenant_origins (
   tenant_id TEXT NOT NULL REFERENCES tenants(id), origin TEXT NOT NULL, PRIMARY KEY (tenant_id, origin));
 CREATE INDEX IF NOT EXISTS ix_origin ON tenant_origins(origin);
@@ -62,7 +70,8 @@ CREATE TABLE IF NOT EXISTS api_keys (
   key_hash TEXT NOT NULL UNIQUE, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, last_used_at TEXT);
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, user_ref TEXT NOT NULL, origin TEXT NOT NULL,
-  llm_session_id TEXT NOT NULL, catalogue TEXT NOT NULL, form_hash TEXT NOT NULL, created_at TEXT NOT NULL, expires_at INTEGER NOT NULL);
+  llm_session_id TEXT NOT NULL, catalogue TEXT NOT NULL, form_hash TEXT NOT NULL, created_at TEXT NOT NULL, expires_at INTEGER NOT NULL,
+  init_json TEXT NOT NULL DEFAULT '{}');
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, tenant_id TEXT, session_id TEXT,
   event TEXT NOT NULL, status TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '{}');
@@ -79,6 +88,12 @@ class Store:
         self._lock = threading.Lock()
         with self._conn() as c:
             c.executescript(SCHEMA)
+            for ddl in ("ALTER TABLE sessions ADD COLUMN init_json TEXT NOT NULL DEFAULT '{}'",          # databases from older versions
+                        "ALTER TABLE tenants ADD COLUMN form_schema TEXT NOT NULL DEFAULT '{}'"):        # lack these columns
+                try:
+                    c.execute(ddl)
+                except sqlite3.OperationalError:
+                    pass
 
     def _conn(self):
         if self._mem is not None:
@@ -91,7 +106,7 @@ class Store:
     # ---- tenants and keys (used by the CLI and the tests)
     def create_tenant(self, name: str, origins: list[str], blocks: list[str] | None = None,
                       rate_per_min: int = 120, daily_quota: int = 5000) -> Tenant:
-        blocks = list(dict.fromkeys(blocks or BLOCK_TYPES))
+        blocks = list(dict.fromkeys(blocks or LLM_BLOCKS))
         bad = [b for b in blocks if b not in BLOCK_TYPES]
         if bad:
             raise ValueError(f"unknown block types: {bad}")
@@ -111,10 +126,25 @@ class Store:
         with self._conn() as c:
             c.execute("UPDATE tenants SET active=? WHERE id=?", (int(active), tenant_id))
 
+    def set_blocks(self, tenant_id: str, blocks: list[str]) -> None:
+        blocks = list(dict.fromkeys(blocks))
+        bad = [b for b in blocks if b not in BLOCK_TYPES]
+        if bad or not blocks:
+            raise ValueError(f"unknown or empty block types: {bad or blocks}")
+        with self._conn() as c:
+            c.execute("UPDATE tenants SET allowed_blocks=? WHERE id=?", (json.dumps(blocks), tenant_id))
+
+    def set_form_schema(self, tenant_id: str, schema: dict) -> None:
+        """Register what the LLM should know about this tenant's app (the field list its init call needs). Set by an admin, never by the widget."""
+        if not isinstance(schema, dict):
+            raise ValueError("the form schema must be a JSON object")
+        with self._conn() as c:
+            c.execute("UPDATE tenants SET form_schema=? WHERE id=?", (json.dumps(schema, ensure_ascii=False), tenant_id))
+
     def get_tenant(self, tenant_id: str) -> Tenant | None:
         with self._conn() as c:
-            r = c.execute("SELECT id,name,allowed_blocks,rate_per_min,daily_quota,active FROM tenants WHERE id=?", (tenant_id,)).fetchone()
-        return Tenant(r[0], r[1], json.loads(r[2]), r[3], r[4], bool(r[5])) if r else None
+            r = c.execute("SELECT id,name,allowed_blocks,rate_per_min,daily_quota,active,form_schema FROM tenants WHERE id=?", (tenant_id,)).fetchone()
+        return Tenant(r[0], r[1], known_blocks(json.loads(r[2])), r[3], r[4], bool(r[5]), json.loads(r[6] or "{}")) if r else None
 
     def list_tenants(self) -> list[Tenant]:
         with self._conn() as c:
@@ -160,13 +190,17 @@ class Store:
     # ---- chat sessions
     def create_session(self, s: Session) -> None:
         with self._conn() as c:
-            c.execute("INSERT INTO sessions VALUES(?,?,?,?,?,?,?,?,?)",
-                      (s.id, s.tenant_id, s.user_ref, s.origin, s.llm_session_id, json.dumps(s.catalogue), s.form_hash, _now(), s.expires_at))
+            c.execute("INSERT INTO sessions(id,tenant_id,user_ref,origin,llm_session_id,catalogue,form_hash,created_at,expires_at,init_json) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                      (s.id, s.tenant_id, s.user_ref, s.origin, s.llm_session_id, json.dumps(s.catalogue), s.form_hash, _now(), s.expires_at, s.init_json))
 
     def get_session(self, session_id: str) -> Session | None:
         with self._conn() as c:
-            r = c.execute("SELECT id,tenant_id,user_ref,origin,llm_session_id,catalogue,form_hash,expires_at FROM sessions WHERE id=?", (session_id,)).fetchone()
-        return Session(r[0], r[1], r[2], r[3], r[4], json.loads(r[5]), r[6], r[7]) if r else None
+            r = c.execute("SELECT id,tenant_id,user_ref,origin,llm_session_id,catalogue,form_hash,expires_at,init_json FROM sessions WHERE id=?", (session_id,)).fetchone()
+        return Session(r[0], r[1], r[2], r[3], r[4], known_blocks(json.loads(r[5])), r[6], r[7], r[8]) if r else None
+
+    def set_llm_session(self, session_id: str, llm_session_id: str) -> None:
+        with self._conn() as c:
+            c.execute("UPDATE sessions SET llm_session_id=? WHERE id=?", (llm_session_id, session_id))
 
     def purge_expired_sessions(self) -> int:
         with self._conn() as c:

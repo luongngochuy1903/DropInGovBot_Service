@@ -1,11 +1,13 @@
-r"""Browser test: the widget inside the real mock app, talking to a REAL running GovBot gateway (Playwright + system Edge).
+r"""Browser test: the widget inside the real mock app, talking to a REAL running GovBot gateway with the built-in STUB LLM
+(Playwright + system Edge). The real LLM is covered by e2e_full.py.
 
-Setup (see README): a gateway on :8100 with a tenant whose origin is the mock app's origin, and the mock app started with
-GOVBOT_GATEWAY_URL / GOVBOT_SECRET_KEY. Then:
+Setup (see README): a gateway on :8100 WITHOUT GOVBOT_LLM_URL (stub), a tenant whose origin is the mock app's origin, and the
+mock app started with GOVBOT_GATEWAY_URL / GOVBOT_SECRET_KEY. Then:
   C:\test\1jack\app\.venv\Scripts\python C:\test\1jack\govbot\tests\e2e_gateway.py <secret_key> [shots_dir]
-Env: GOVBOT_E2E_BASE (the mock app, default http://127.0.0.1:8011).
-It also proves the host's secret key never reaches the browser.
+Env: GOVBOT_E2E_BASE (the mock app, default http://127.0.0.1:8011), GOVBOT_E2E_GW_PORT (the gateway, default 8100).
+It also proves the host's secret key never reaches the browser and that the widget sends nothing but tagged inputs.
 """
+import json
 import os
 import sys
 from pathlib import Path
@@ -14,8 +16,10 @@ from playwright.sync_api import sync_playwright
 
 BASE = os.environ.get("GOVBOT_E2E_BASE", "http://127.0.0.1:8011")
 SECRET = sys.argv[1]
+GW = ":" + os.environ.get("GOVBOT_E2E_GW_PORT", "8100")          # the gateway the mock app talks to
 shots = Path(sys.argv[2] if len(sys.argv) > 2 else "shots")
 shots.mkdir(exist_ok=True, parents=True)
+MSG = "toi ten la Luong ngoc huy, toi sinh nam 2005"
 
 with sync_playwright() as pw:
     b = pw.chromium.launch(channel="msedge", headless=True)
@@ -53,23 +57,30 @@ with sync_playwright() as pw:
     p.click("govbot-widget .fab")
     bot_say("Chào đồng chí, tôi là GovBot")
 
-    # 3) a real turn through the gateway (the stub LLM answers; the envelope is validated twice: gateway and widget)
-    send("Tôi tên là Nguyễn Văn A")
+    # 3) a real turn through the gateway (the stub LLM answers with text + table; the envelope is validated twice: gateway and widget)
+    before = p.input_value("#df_full_name")
+    send(MSG)
     bot_say("Gateway thử nghiệm")
-    assert "còn thiếu" in p.locator("govbot-widget .msgs").inner_text()
+    rows = [r.split("\t") for r in p.locator("govbot-widget .gb-table tbody tr").all_inner_texts()]
+    assert ["Số ký tự", str(len(MSG))] in rows and ["Loại", "text"] in rows, rows
+    assert p.input_value("#df_full_name") == before, "the widget must never change the host's form"
     p.screenshot(path=shots / "g01_gateway_reply.png")
 
-    # 4) a quick-reply chip goes through the gateway too
-    p.click("govbot-widget .gb-chip:has-text('Xem tiến độ') >> nth=0")
-    p.wait_for_function("() => document.querySelector('govbot-widget').shadowRoot.querySelectorAll('.m.b').length >= 3")
+    # 4) a second turn reuses the token and the session
+    send("xin chào")
+    p.wait_for_function("() => { const r = document.querySelector('govbot-widget').shadowRoot; return !r.querySelector('.gb-dots') && r.querySelectorAll('.m.b').length >= 3; }")
 
     # 5) what went over the wire
-    gw = [r for r in reqs if ":8100" in r.url]
-    paths = [r.url.split(":8100")[1] for r in gw if r.method == "POST"]
-    assert paths[0] == "/v1/session" and paths.count("/v1/session") == 1 and paths.count("/v1/chat") >= 2, paths
+    gw = [r for r in reqs if GW in r.url and r.method == "POST"]
+    paths = [r.url.split(GW)[1] for r in gw]
+    assert paths[0] == "/v1/session" and paths.count("/v1/session") == 1 and paths.count("/v1/chat") == 2, paths
     for r in gw:
-        if r.method == "POST":
-            assert r.headers["authorization"].startswith("Bearer gbt1."), "the widget must use the short-lived token"
+        assert r.headers["authorization"].startswith("Bearer gbt1."), "the widget must use the short-lived token"
+    session_body = json.loads(next(r for r in gw if r.url.endswith("/v1/session")).post_data)
+    assert session_body == {"locale": "vi-VN"}, session_body                                   # the widget describes nothing about the host
+    chat_bodies = [json.loads(r.post_data) for r in gw if r.url.endswith("/v1/chat")]
+    assert chat_bodies[0]["inputs"] == [{"type": "text", "text": MSG}], chat_bodies[0]
+    assert all(sorted(c) == ["govbotSessionId", "inputs"] for c in chat_bodies), chat_bodies   # no context, no events, no form values
     assert len([r for r in reqs if "/api/govbot/token" in r.url]) == 1, "one token request: it is reused"
 
     # 6) the host's secret key must never reach the browser
@@ -82,5 +93,5 @@ with sync_playwright() as pw:
     # host-app behaviour, not GovBot: /auth/me answers 401 on the login screen; POST /updates answers 409 when a draft exists
     errs = [e for e in errs if "status of 401" not in e and "status of 409" not in e]
     assert not errs, errs
-    print("OK: widget <-> gateway flow passed, secret key never reached the browser, no JS errors")
+    print("OK: widget <-> gateway flow passed: tagged inputs only, secret key never reached the browser, no JS errors")
     b.close()

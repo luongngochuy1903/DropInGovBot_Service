@@ -17,7 +17,7 @@ KEY32 = "k" * 40
 
 class FakeLlm:
     def __init__(self, output=None, chat_exc=None, init_exc=None):
-        self.output = output or {"blocks": [{"type": "text", "text": "Xin chào"}], "actions": []}
+        self.output = output or {"blocks": [{"type": "text", "text": "Xin chào"}]}
         self.chat_exc, self.init_exc, self.init_calls, self.chat_calls = chat_exc, init_exc, [], []
 
     async def init(self, req):
@@ -56,13 +56,15 @@ class Gw:
             h["Origin"] = origin
         return h
 
-    def session(self, token, origin=ORIGIN, form=None):
-        r = self.client.post("/v1/session", json={"formSchema": form or {"forms": []}}, headers=self.h(token, origin))
+    def session(self, token, origin=ORIGIN):
+        r = self.client.post("/v1/session", json={}, headers=self.h(token, origin))
         assert r.status_code == 200, r.text
         return r.json()["govbotSessionId"]
 
-    def chat(self, token, sid, text="chào", origin=ORIGIN, **extra):
-        return self.client.post("/v1/chat", json={"govbotSessionId": sid, "text": text, **extra}, headers=self.h(token, origin))
+    def chat(self, token, sid, text="chào", origin=ORIGIN, **body):
+        """One turn with one tagged text part. Pass inputs=[...] to send something else."""
+        body.setdefault("inputs", [{"type": "text", "text": text}])
+        return self.client.post("/v1/chat", json={"govbotSessionId": sid, **body}, headers=self.h(token, origin))
 
     def ready(self, user="u1"):
         t = self.token(user)
@@ -111,21 +113,34 @@ def test_guessing_keys_is_throttled():
 
 
 # ------------------------------------------------------------------ tokens and origins on /v1/session
-def test_session_happy_path_calls_llm_init_with_tenant_catalogue_and_rules():
-    g = Gw(blocks=["text", "choice"])
-    t = g.token()
+def test_session_happy_path_calls_llm_init_with_tenant_catalogue_rules_and_the_registered_form():
+    g = Gw(blocks=["text", "table"])
     form = {"forms": [{"id": "profile", "title": "Hồ sơ", "fields": [{"key": "full_name", "label": "Họ tên", "type": "text", "required": True, "junk": 1}]}], "secret": "x"}
-    sid = g.session(t, form=form)
+    g.store.set_form_schema(g.tenant.id, form)                  # registered by an admin (CLI), not sent by the widget
+    sid = g.session(g.token())
     req = g.llm.init_calls[0]
-    assert req.tenant_id == g.tenant.id and req.output_catalogue == ["text", "choice"] and req.rules
+    assert req.tenant_id == g.tenant.id and req.output_catalogue == ["text", "table"] and req.rules
     assert req.form_schema_summary == {"forms": [{"id": "profile", "title": "Hồ sơ", "fields": [{"key": "full_name", "label": "Họ tên", "type": "text", "required": True}]}]}
     assert sid.startswith("gs_")
+
+
+def test_the_widget_cannot_describe_the_host_app_to_the_llm():
+    g = Gw()
+    r = g.client.post("/v1/session", json={"formSchema": {"forms": [{"id": "evil", "fields": []}]}}, headers=g.h(g.token()))
+    assert (r.status_code, code(r)) == (422, "invalid_request")
+    assert not g.llm.init_calls
+
+
+def test_a_tenant_without_a_registered_form_still_gets_a_session_with_an_empty_description():
+    g = Gw()
+    g.session(g.token())
+    assert g.llm.init_calls[0].form_schema_summary == {"forms": []}
 
 
 def test_session_rejects_bad_tokens_and_origins():
     g = Gw()
     t = g.token()
-    body = {"formSchema": {}}
+    body = {}
     assert code(g.client.post("/v1/session", json=body, headers={"Origin": ORIGIN})) == "unauthorized"
     assert code(g.client.post("/v1/session", json=body, headers=g.h(t + "x"))) == "token_invalid"
     assert code(g.client.post("/v1/session", json=body, headers=g.h("gbt1.abc.def"))) == "token_invalid"
@@ -141,7 +156,7 @@ def test_session_rejects_bad_tokens_and_origins():
 def test_expired_token_says_so_so_the_widget_can_ask_the_host_for_a_new_one():
     g = Gw()
     old, _ = sign_token(KEY32, g.tenant.id, "u1", 60, now=time.time() - 3600)
-    r = g.client.post("/v1/session", json={"formSchema": {}}, headers=g.h(old))
+    r = g.client.post("/v1/session", json={}, headers=g.h(old))
     assert (r.status_code, code(r)) == (401, "token_expired")
 
 
@@ -161,39 +176,48 @@ def test_session_fails_cleanly_when_llm_init_fails():
 
 
 # ------------------------------------------------------------------ /v1/chat
-def test_chat_returns_a_valid_envelope_and_forwards_the_per_turn_schema():
-    g = Gw(blocks=["text", "choice", "error"])
+def test_chat_forwards_the_tagged_input_and_the_per_turn_schema_and_returns_a_valid_envelope():
+    g = Gw(blocks=["text", "table", "error"])
     t, sid = g.ready()
-    r = g.chat(t, sid, "xin chào", context={"form_id": "profile", "screen": "form", "role": "x", "editable": True,
-                                            "current_values": {"full_name": "A"}, "missing_required": ["dob"]})
+    r = g.chat(t, sid, "toi ten la Luong ngoc huy, toi sinh nam 2005")
     assert r.status_code == 200, r.text
     env = Envelope.model_validate(r.json())
     assert env.v == 1 and env.turn_id.startswith("t_") and env.blocks[0].text == "Xin chào"
+    assert "actions" not in r.json()
     req = g.llm.chat_calls[0]
-    assert req.session_id == "llm_1" and req.input.user_message == "xin chào"
-    assert req.input.context.missing_required == ["dob"] and req.input.context.current_values == {"full_name": "A"}
+    assert req.session_id == "llm_1"
+    assert [(p.type, p.text) for p in req.inputs] == [("text", "toi ten la Luong ngoc huy, toi sinh nam 2005")]
     from govbot.schema import output_json_schema
-    assert req.required_output_schema == output_json_schema(["text", "choice", "error"])
+    assert req.required_output_schema == output_json_schema(["text", "table", "error"])
 
 
-def test_events_reach_the_llm_and_unknown_keys_do_not():
+def test_several_input_parts_are_all_forwarded_in_order():
     g = Gw()
     t, sid = g.ready()
-    ev = {"type": "action_result", "ids": ["a_fill"], "results": [{"id": "a_fill", "type": "fill_fields", "ok": False,
-          "errors": [{"field_key": "phone", "message": "Sai số", "evil": 1}], "keys": ["phone"], "token": "x"}]}
-    assert g.chat(t, sid, "", event=ev).status_code == 200
-    sent = g.llm.chat_calls[0].input.event
-    assert sent.type == "action_result" and sent.results[0].errors[0].field_key == "phone"
-    assert "evil" not in sent.model_dump_json() and "token" not in sent.model_dump_json()
+    r = g.chat(t, sid, inputs=[{"type": "text", "text": "một"}, {"type": "text", "text": "hai"}])
+    assert r.status_code == 200
+    assert [p.text for p in g.llm.chat_calls[0].inputs] == ["một", "hai"]
 
 
-def test_unknown_request_fields_and_bad_values_are_rejected():
+@pytest.mark.parametrize("body", [
+    {"hack": 1},                                                                  # unknown request field
+    {"inputs": []},                                                               # nothing to answer
+    {"inputs": [{"type": "text", "text": "x" * 4001}]},                           # too long
+    {"inputs": [{"type": "text", "text": ""}]},                                   # empty
+    {"inputs": [{"type": "text", "text": "x", "html": "<b>x</b>"}]},              # unknown property on a part
+    {"inputs": [{"type": "voice", "ref": "r1"}]},                                 # a tag that does not exist yet
+    {"inputs": [{"type": "text", "text": "x"}] * 6},                              # too many parts
+    {"text": "xin chào"},                                                         # the old untagged shape
+    {"event": {"type": "action_result"}},                                         # events no longer exist: nothing is executed by the widget
+    {"context": {"form_id": "profile"}},                                          # the widget no longer reports the host's state
+])
+def test_bad_or_old_request_shapes_are_rejected_and_never_reach_the_llm(body):
     g = Gw()
     t, sid = g.ready()
-    assert code(g.chat(t, sid, hack=1)) == "invalid_request"
-    assert code(g.chat(t, sid, "x" * 4001)) == "invalid_request"
-    assert code(g.chat(t, sid, event={"type": "delete_everything"})) == "invalid_request"
-    assert code(g.chat(t, sid, context={"form_id": "bad id!"})) == "invalid_request"
+    valid_inputs = {} if ("inputs" in body or "text" in body) else {"inputs": [{"type": "text", "text": "ok"}]}   # only the extra field is wrong
+    r = g.client.post("/v1/chat", json={"govbotSessionId": sid, **valid_inputs, **body}, headers=g.h(t))
+    assert (r.status_code, code(r)) == (422, "invalid_request")
+    assert not g.llm.chat_calls
 
 
 def test_oversized_body_is_refused_before_parsing():
@@ -252,12 +276,14 @@ def test_daily_quota_counts_accepted_turns():
 
 # ------------------------------------------------------------------ never trust the LLM
 BAD_OUTPUTS = {
-    "unknown block": {"blocks": [{"type": "html", "html": "<script>alert(1)</script>"}], "actions": []},
-    "extra property": {"blocks": [{"type": "text", "text": "x", "onclick": "evil()"}], "actions": []},
-    "action without confirm": {"blocks": [{"type": "text", "text": "x"}], "actions": [{"id": "a1", "type": "submit_form", "form_id": "profile", "requires_confirm": True}]},
-    "http url": {"blocks": [{"type": "text", "text": "x"}, {"type": "confirm", "title": "Mở?", "action_ids": ["a1"]}], "actions": [{"id": "a1", "type": "open_url", "url": "http://evil.test", "requires_confirm": True}]},
-    "empty": {"blocks": [], "actions": []},
-    "no blocks key": {"actions": []},
+    "unknown block": {"blocks": [{"type": "html", "html": "<script>alert(1)</script>"}]},
+    "extra property": {"blocks": [{"type": "text", "text": "x", "onclick": "evil()"}]},
+    "an action": {"blocks": [{"type": "text", "text": "x"}], "actions": [{"id": "a1", "type": "submit_form", "form_id": "profile", "requires_confirm": True}]},
+    "an interactive block from an older version": {"blocks": [{"type": "confirm", "title": "Mở?", "action_ids": ["a1"]}]},
+    "ragged table": {"blocks": [{"type": "table", "columns": ["a", "b"], "rows": [["1"]]}]},
+    "table cell with markup object": {"blocks": [{"type": "table", "columns": ["a"], "rows": [[{"html": "<b>x</b>"}]]}]},
+    "empty": {"blocks": []},
+    "no blocks key": {"answer": "Xin chào"},
 }
 
 
@@ -268,13 +294,23 @@ def test_invalid_llm_output_becomes_a_safe_error_block(why):
     r = g.chat(t, sid)
     assert r.status_code == 200
     env = Envelope.model_validate(r.json())
-    assert env.actions == [] and env.blocks[0].type == "error" and env.blocks[0].code == "invalid_output" and env.blocks[0].retryable
+    assert env.blocks[0].type == "error" and env.blocks[0].code == "invalid_output" and env.blocks[0].retryable
+    assert "actions" not in r.json()
     assert g.audit("chat")[0]["status"] == "invalid_output"
 
 
+def test_a_valid_table_reaches_the_widget():
+    table = {"type": "table", "title": "Thông tin", "columns": ["Trường", "Giá trị"], "rows": [["Họ và tên", "Lương Ngọc Huy"]]}
+    g = Gw(blocks=["text", "table"], llm=FakeLlm(output={"blocks": [{"type": "text", "text": "Đây là kết quả"}, table]}))
+    t, sid = g.ready()
+    env = g.chat(t, sid).json()
+    assert [b["type"] for b in env["blocks"]] == ["text", "table"] and env["blocks"][1]["rows"] == [["Họ và tên", "Lương Ngọc Huy"]]
+    assert g.audit("chat")[0]["detail"]["blocks"] == ["text", "table"]
+
+
 def test_blocks_outside_the_tenants_catalogue_are_refused():
-    choice = {"type": "choice", "prompt": "Chọn", "options": [{"value": "a", "label": "A"}, {"value": "b", "label": "B"}]}
-    g = Gw(blocks=["text", "error"], llm=FakeLlm(output={"blocks": [choice], "actions": []}))
+    table = {"type": "table", "columns": ["a"], "rows": [["1"]]}
+    g = Gw(blocks=["text", "error"], llm=FakeLlm(output={"blocks": [table]}))
     t, sid = g.ready()
     assert g.chat(t, sid).json()["blocks"][0]["code"] == "invalid_output"
 
@@ -298,11 +334,12 @@ def test_audit_records_what_happened_but_never_the_message_text():
     assert "012345678901" not in blob and "a@b.vn" not in blob and "CCCD" not in blob
     chat = [r for r in rows if r["event"] == "chat"][0]
     assert chat["status"] == "ok" and chat["detail"]["blocks"] == ["text"] and chat["detail"]["len"] > 10 and chat["session_id"] == sid
+    assert chat["detail"]["inputs"] == ["text"]
     assert {"token", "session", "chat"} <= {r["event"] for r in rows}
 
 
 def test_pii_echoed_by_the_llm_is_masked_in_the_audit_of_a_bad_output():
-    g = Gw(llm=FakeLlm(output={"blocks": [{"type": "text", "text": "x", "note": "CCCD 012345678901 ĐT 0912345678"}], "actions": []}))
+    g = Gw(llm=FakeLlm(output={"blocks": [{"type": "text", "text": "x", "note": "CCCD 012345678901 ĐT 0912345678"}]}))
     t, sid = g.ready()
     g.chat(t, sid)
     blob = json.dumps(g.audit("chat")[0])
@@ -390,8 +427,8 @@ def test_settings_refuse_a_weak_signing_key():
         Settings(signing_key="short")
 
 
-def test_http_llm_is_not_available_yet():
-    with pytest.raises(RuntimeError, match="M3"):
+def test_an_llm_url_without_the_service_key_refuses_to_start():
+    with pytest.raises(RuntimeError, match="GOVBOT_LLM_SERVICE_KEY"):
         create_app(Settings(signing_key=KEY32, llm_url="http://llm"), store=Store(":memory:"))
 
 
@@ -404,10 +441,10 @@ def test_default_stub_llm_makes_the_whole_flow_work_without_an_llm():
     c = TestClient(app)
     tok = c.post("/v1/token", json={"userRef": "u"}, headers={"Authorization": f"Bearer {key}"}).json()["token"]
     h = {"Authorization": f"Bearer {tok}", "Origin": ORIGIN}
-    sid = c.post("/v1/session", json={"formSchema": {}}, headers=h).json()["govbotSessionId"]
-    env = c.post("/v1/chat", json={"govbotSessionId": sid, "text": "xin chào", "context": {"missing_required": ["a", "b"]}}, headers=h).json()
+    sid = c.post("/v1/session", json={}, headers=h).json()["govbotSessionId"]
+    env = c.post("/v1/chat", json={"govbotSessionId": sid, "inputs": [{"type": "text", "text": "xin chào"}]}, headers=h).json()
     Envelope.model_validate(env)
-    assert "còn thiếu 2" in env["blocks"][0]["text"] and env["blocks"][1]["type"] == "choice"
+    assert [b["type"] for b in env["blocks"]] == ["text", "table"] and ["Số ký tự", "8"] in env["blocks"][1]["rows"]
 
 
 # ------------------------------------------------------------------ host helper against a real running gateway
@@ -450,8 +487,11 @@ def test_fetch_token_from_a_host_backend_against_a_live_gateway():
 def test_cli_creates_tenant_and_key_that_the_gateway_accepts(tmp_path, monkeypatch, capsys):
     db = tmp_path / "gw.db"
     monkeypatch.setenv("GOVBOT_DB", str(db))
-    assert cli(["tenant", "add", "Demo", "--origin", "http://localhost:8000/", "--blocks", "text,choice"]) == 0
+    form = tmp_path / "form.json"
+    form.write_text(json.dumps({"forms": [{"id": "profile", "fields": [{"key": "full_name", "label": "Họ và tên", "type": "text"}]}]}), encoding="utf-8")
+    assert cli(["tenant", "add", "Demo", "--origin", "http://localhost:8000/", "--blocks", "text,table", "--form", str(form)]) == 0
     tid = capsys.readouterr().out.split()[2]
+    assert Store(str(db)).get_tenant(tid).form_schema["forms"][0]["id"] == "profile"
     assert cli(["key", "new", tid]) == 0
     key = capsys.readouterr().out.strip().splitlines()[-1]
     assert key.startswith("gb_sk_")
@@ -462,3 +502,46 @@ def test_cli_creates_tenant_and_key_that_the_gateway_accepts(tmp_path, monkeypat
     assert cli(["tenant", "add", "Bad", "--origin", "http://x.test", "--blocks", "nope"]) == 1
     assert cli(["key", "new", "ten_missing"]) == 1
     assert cli(["tenant", "list"]) == 0 and cli(["audit"]) == 0
+    listing = capsys.readouterr().out
+    assert "blocks=text,table" in listing and "form=1 fields" in listing
+
+
+def test_cli_registers_and_replaces_a_tenants_form(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("GOVBOT_DB", str(tmp_path / "gw.db"))
+    assert cli(["tenant", "add", "Demo", "--origin", "http://localhost:8000"]) == 0
+    tid = capsys.readouterr().out.split()[2]
+    good, bad, notjson = tmp_path / "g.json", tmp_path / "b.json", tmp_path / "n.json"
+    good.write_text(json.dumps({"forms": [{"id": "f", "fields": [{"key": "a"}, {"key": "b"}]}]}), encoding="utf-8")
+    bad.write_text(json.dumps({"fields": []}), encoding="utf-8")
+    notjson.write_text("{nope", encoding="utf-8")
+    assert cli(["tenant", "form", tid, str(good)]) == 0
+    assert cli(["tenant", "list"]) == 0 and "form=2 fields" in capsys.readouterr().out
+    assert cli(["tenant", "form", tid, str(bad)]) == 1                # wrong shape: nothing is replaced
+    assert cli(["tenant", "form", tid, str(notjson)]) == 1
+    assert cli(["tenant", "form", tid, str(tmp_path / "missing.json")]) == 1
+    assert cli(["tenant", "form", "ten_missing", str(good)]) == 1
+    assert cli(["tenant", "list"]) == 0 and "form=2 fields" in capsys.readouterr().out
+
+
+def test_new_tenants_default_to_the_blocks_the_llm_can_produce_and_old_block_names_are_dropped_on_load():
+    s = Store(":memory:")
+    assert s.create_tenant("New", origins=[ORIGIN]).allowed_blocks == ["text", "table"]
+    t = s.create_tenant("Old", origins=[ORIGIN], blocks=["text", "error"])
+    with s._conn() as c:                                              # what a database from an older version holds
+        c.execute("UPDATE tenants SET allowed_blocks=? WHERE id=?", (json.dumps(["confirm", "choice", "error"]), t.id))
+    assert s.get_tenant(t.id).allowed_blocks == ["text", "error"]    # removed names are dropped and 'text' is always present
+
+
+def test_a_database_from_the_previous_version_is_upgraded_in_place(tmp_path):
+    import sqlite3
+    path = str(tmp_path / "old.db")
+    c = sqlite3.connect(path)
+    c.executescript("""CREATE TABLE tenants (id TEXT PRIMARY KEY, name TEXT NOT NULL, allowed_blocks TEXT NOT NULL,
+        rate_per_min INTEGER NOT NULL DEFAULT 120, daily_quota INTEGER NOT NULL DEFAULT 5000, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL);
+        INSERT INTO tenants VALUES('ten_old','Old','["text","confirm"]',120,5000,1,'2026-01-01');""")
+    c.commit(); c.close()
+    s = Store(path)
+    t = s.get_tenant("ten_old")
+    assert t.form_schema == {} and t.allowed_blocks == ["text"]
+    s.set_form_schema("ten_old", {"forms": []})
+    assert s.get_tenant("ten_old").form_schema == {"forms": []}

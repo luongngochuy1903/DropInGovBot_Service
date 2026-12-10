@@ -1,13 +1,21 @@
 """The gateway's view of the LLM app: the two mandatory APIs, POST /api/v1/init and POST /api/v1/chat.
 
-M2 ships only StubLlm (canned replies, no network) so the whole gateway can be built and tested first.
-M3 adds an HTTP client that implements the same two methods; nothing else in the gateway changes.
+StubLlm answers with canned blocks and no network, so the gateway runs and is tested without an LLM.
+HttpLlm (llm_http.py) implements the same two methods against the real LLM app; nothing else in the gateway changes.
 """
 import secrets
 from typing import Protocol
 
 from ..schema import ChatRequest, ChatResponse, InitRequest, InitResponse
 from ..schema.llm_contract import Usage
+
+
+class LlmError(Exception):
+    """The LLM app failed (down, slow, refused our key, returned something unusable). The message never contains user content."""
+
+
+class SessionLost(LlmError):
+    """The LLM app no longer knows this session (expired, restarted). The gateway re-creates it from the stored init request and retries once."""
 
 
 class LlmClient(Protocol):
@@ -22,18 +30,10 @@ class StubLlm:
         return InitResponse(session_id="stub_" + secrets.token_hex(8), rule_version="stub-1")
 
     async def chat(self, req: ChatRequest) -> ChatResponse:
-        i = req.input
-        ev = i.event
-        if ev and ev.type == "confirm":
-            blocks = [{"type": "text", "text": "Đã hủy, tôi chưa thay đổi gì trong hồ sơ."}]
-        elif ev and ev.type == "action_result":
-            ok = all(r.ok for r in ev.results)
-            blocks = [{"type": "text", "text": "Đã thực hiện xong." if ok else "Chưa thực hiện được, đồng chí kiểm tra lại giúp."}]
-        else:
-            missing = i.context.missing_required
-            note = f"Hồ sơ còn thiếu {len(missing)} trường bắt buộc." if missing else "Hồ sơ đã đủ các trường bắt buộc."
-            blocks = [
-                {"type": "text", "text": f"[Gateway thử nghiệm] Tôi đã nhận tin nhắn ({len(i.user_message)} ký tự). {note} Trợ lý AI thật sẽ được nối ở bước M3."},
-                {"type": "choice", "prompt": "Đồng chí muốn làm gì?", "options": [{"value": "progress", "label": "Xem tiến độ"}, {"value": "fill", "label": "Điền hồ sơ"}]},
-            ]
-        return ChatResponse(output={"blocks": blocks, "actions": []}, usage=Usage(input_tokens=0, output_tokens=0))
+        chars = sum(len(p.text) for p in req.inputs)
+        blocks = [
+            {"type": "text", "text": "[Gateway thử nghiệm] Tôi đã nhận được nội dung đồng chí gửi. Chưa nối với trợ lý AI thật."},
+            {"type": "table", "title": "Những gì gateway nhận được", "columns": ["Mục", "Giá trị"],
+             "rows": [["Số phần nội dung", str(len(req.inputs))], ["Loại", ", ".join(dict.fromkeys(p.type for p in req.inputs))], ["Số ký tự", str(chars)]]},
+        ]
+        return ChatResponse(output={"blocks": blocks}, usage=Usage(input_tokens=0, output_tokens=0))

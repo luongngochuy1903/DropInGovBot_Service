@@ -1,10 +1,9 @@
-from .actions import ACTION_CLASSES, ACTION_TYPES, Action
-from .blocks import BLOCK_CLASSES, BLOCK_TYPES, Block
+from .blocks import BLOCK_CLASSES, BLOCK_TYPES, LLM_BLOCKS, Block
 from .envelope import Envelope, LlmOutput, Meta, build_output_model, output_json_schema
-from .llm_contract import ChatRequest, ChatResponse, InitRequest, InitResponse
+from .llm_contract import ChatRequest, ChatResponse, InitRequest, InitResponse, InputPart, TextInput
 
 __all__ = [
-    "ACTION_CLASSES", "ACTION_TYPES", "Action", "BLOCK_CLASSES", "BLOCK_TYPES", "Block",
+    "BLOCK_CLASSES", "BLOCK_TYPES", "LLM_BLOCKS", "Block",
     "Envelope", "LlmOutput", "Meta", "build_output_model", "output_json_schema",
-    "ChatRequest", "ChatResponse", "InitRequest", "InitResponse",
+    "ChatRequest", "ChatResponse", "InitRequest", "InitResponse", "InputPart", "TextInput",
 ]

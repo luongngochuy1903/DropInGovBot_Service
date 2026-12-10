@@ -16,14 +16,7 @@
       "items": {
         "enum": [
           "text",
-          "field_proposal",
-          "question",
-          "confirm",
-          "choice",
-          "validation_issues",
-          "progress",
-          "guide_step",
-          "info_card",
+          "table",
           "status",
           "error"
         ],

@@ -25,11 +25,11 @@
 <body>
 <header>
   <h1>GovBot — thư viện block</h1>
-  <p>Mỗi ô là một phản hồi hợp lệ trong <code>fixtures/valid.json</code>, được vẽ bằng bộ hiển thị duy nhất <code>blocks.js</code> (cùng CSS với widget). Chỉ những block này mới có thể xuất hiện trong GovBot.</p>
+  <p>Mỗi ô là một phản hồi hợp lệ trong <code>fixtures/valid.json</code>, được vẽ bằng bộ hiển thị duy nhất <code>blocks.js</code> (cùng CSS với widget). Widget chỉ hiển thị: không block nào có thể thay đổi ứng dụng chủ. Chỉ những block này mới có thể xuất hiện trong GovBot.</p>
 </header>
 <main id="gallery"></main>
 <script type="module">
-  import { renderBlocks, describeAction, BLOCK_TYPES } from './blocks.js';
+  import { renderBlocks, BLOCK_TYPES } from './blocks.js';
   import { BLOCK_CSS } from './styles.js';
   import { validateEnvelope } from './core.js';
   document.head.insertAdjacentHTML('beforeend', `<style>${BLOCK_CSS}</style>`);
@@ -42,8 +42,7 @@
     const el = document.createElement('section');
     el.className = 'case';
     el.innerHTML = `<h2>${name}<small>${ok ? '✓ hợp lệ' : '✗ KHÔNG hợp lệ'} · v${env.v} · ${env.turn_id}</small></h2>
-      <div class="chat">${renderBlocks(env.blocks)}</div>
-      <div class="acts">${env.actions.length ? 'actions: ' + env.actions.map(a => `<code>${describeAction(a)}</code>`).join('') : 'không có action'}</div>`;
+      <div class="chat">${renderBlocks(env.blocks)}</div>`;
     main.appendChild(el);
   }
   const missing = BLOCK_TYPES.filter(t => !used.has(t));

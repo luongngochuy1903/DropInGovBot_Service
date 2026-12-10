@@ -2,32 +2,17 @@
 from collections.abc import Iterable
 from typing import Annotated, Literal, Union
 
-from pydantic import Field, create_model, model_validator
+from pydantic import Field, create_model
 
-from .actions import Action
-from .blocks import BLOCK_TYPES, Block, ConfirmBlock
+from .blocks import BLOCK_TYPES, Block
 from .common import Strict
 
 
 class LlmOutput(Strict):
-    """Exactly what the LLM returns. The gateway adds v, turn_id and meta."""
+    """Exactly what the LLM returns. The gateway adds v, turn_id and meta. There are no actions: the LLM does the work itself
+    and the widget only shows the answer."""
 
     blocks: list[Block] = Field(min_length=1, max_length=20)
-    actions: list[Action] = Field(default_factory=list, max_length=10)
-
-    @model_validator(mode="after")
-    def _actions_are_consistent(self):
-        ids = [a.id for a in self.actions]
-        if len(ids) != len(set(ids)):
-            raise ValueError("action ids must be unique")
-        referenced = {i for b in self.blocks if isinstance(b, ConfirmBlock) for i in b.action_ids}
-        unknown = referenced - set(ids)
-        if unknown:
-            raise ValueError(f"confirm block references unknown actions: {sorted(unknown)}")
-        unasked = [a.id for a in self.actions if a.requires_confirm and a.id not in referenced]
-        if unasked:
-            raise ValueError(f"actions that need confirmation have no confirm block: {unasked}")
-        return self
 
 
 class Meta(Strict):
