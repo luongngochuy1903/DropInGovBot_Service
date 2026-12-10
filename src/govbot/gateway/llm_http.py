@@ -13,6 +13,7 @@ GovBot's widget never executes anything, so this module keeps only what can be S
 host app is the LLM side's job (its knowledge of the host's API); until it does, the user sees what was understood, nothing more.
 The gateway validates the TRANSLATED output against the per-turn schema, so nothing the LLM app says reaches the widget unchecked.
 """
+import base64
 import logging
 import re
 
@@ -109,6 +110,8 @@ def translate_output(native: dict, fields: dict[str, dict], allow_table: bool = 
 
 # ------------------------------------------------------------------ the client
 class HttpLlm:
+    supports_attachments = True       # images and PDFs go inline as base64 in `attachments`; the LLM app reads them (vision model) and extracts as for typed text
+
     def __init__(self, base_url: str, service_key: str, timeout: float = 60.0, transport: httpx.AsyncBaseTransport | None = None):
         if not service_key:
             raise ValueError("the LLM app's service key is required (GOVBOT_LLM_SERVICE_KEY)")
@@ -166,12 +169,22 @@ class HttpLlm:
         self._sessions[sid] = {"fields": {f["key"]: f for f in fields}, "allow_table": "table" in req.output_catalogue}
         return InitResponse(session_id=sid, rule_version=data.get("ruleVersion"))
 
-    async def chat(self, req: ChatRequest) -> ChatResponse:
+    async def chat(self, req: ChatRequest, files: dict | None = None) -> ChatResponse:
         st = self._sessions.get(req.session_id)
         if st is None:
             raise SessionLost("this gateway process has not initialised that LLM session")
-        message = "\n".join(p.text for p in req.inputs).strip()[:4000]
-        turn = {"userMessage": message, "attachments": [], "context": {"screen": "", "currentValues": {}, "missingRequired": []}}
+        message = "\n".join(p.text for p in req.inputs if p.type == "text").strip()[:4000]
+        attachments = []
+        for p in req.inputs:
+            if p.type == "text":
+                continue
+            up = (files or {}).get(p.file_id)
+            if up is None or not up.data:
+                raise LlmError("an uploaded file was not provided")
+            attachments.append({"kind": up.kind, "mime": up.mime, "name": up.name, "data": base64.b64encode(up.data).decode("ascii")})
+        turn = {"attachments": attachments, "context": {"screen": "", "currentValues": {}, "missingRequired": []}}
+        if message:                                                       # a turn with only a photo has no userMessage
+            turn["userMessage"] = message
         data = await self._post("/api/v1/chat", {"sessionId": req.session_id, "input": turn, "requiredOutputSchema": native_schema()},
                                 retry_conflict=True)
         out = data.get("output")

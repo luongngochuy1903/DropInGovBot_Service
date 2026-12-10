@@ -46,9 +46,15 @@ export const WIDGET_CSS = `
 .m.u span { background: #fde68a; color: #422006; border-radius: 14px 14px 4px 14px; padding: 8px 12px; white-space: pre-wrap; word-break: break-word; }
 .m.b { align-self: flex-start; align-items: flex-start; width: 100%; }
 .m.b > .gb-card { width: 100%; }
-.foot { flex: none; display: flex; gap: 8px; padding: 10px 12px; background: #fff; border-top: 1px solid #e5e7eb; }
+.foot { flex: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 12px; background: #fff; border-top: 1px solid #e5e7eb; }
 .foot input { flex: 1; min-width: 0; border: 1px solid #d1d5db; border-radius: 999px; padding: 9px 14px; font: inherit; }
 .foot input:focus { outline: 2px solid #b91c1c; outline-offset: 0; border-color: transparent; }
+.chips { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; }
+.chips[hidden] { display: none; }
+.chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; background: #fef3c7; color: #422006; border-radius: 999px; padding: 3px 4px 3px 10px; font-size: 12px; }
+.chip button { border: 0; background: rgba(0, 0, 0, .12); border-radius: 50%; width: 18px; height: 18px; line-height: 18px; padding: 0; cursor: pointer; font-size: 10px; }
+.attach { border: 1px solid #d1d5db; background: #fff; border-radius: 999px; width: 38px; flex: none; cursor: pointer; font-size: 16px; }
+.attach:hover:not(:disabled) { background: #f3f4f6; } .attach:disabled { opacity: .5; cursor: default; }
 .send { border: 0; background: #b91c1c; color: #fff; border-radius: 999px; padding: 0 16px; font: inherit; font-weight: 600; cursor: pointer; }
 .send:hover:not(:disabled) { background: #991b1b; } .send:disabled { opacity: .5; cursor: default; }
 `;

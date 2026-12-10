@@ -11,13 +11,17 @@
  * The host app can react to the widget: the element fires a bubbling `govbot:changed` event after every valid answer, so the
  * host can reload its own data if it wants to (the widget itself never touches it).
  *   bot.refresh();   // call when the host's screen changes (re-evaluates isActive)
+ * Files and images: shown (a paperclip) only when the tenant allows them. They are uploaded to the gateway first; the widget never
+ * reads their content.
  */
-import { ChatSession, greetingEnvelope } from './core.js';
+import { ChatSession, errorEnvelope, greetingEnvelope } from './core.js';
 import { renderBlocks, esc } from './blocks.js';
 import { BLOCK_CSS, WIDGET_CSS } from './styles.js';
 import { createDemoTransport } from './demo-transport.js';
 import { createHttpTransport } from './http-transport.js';
 
+const MAX_FILES = 4;                                   // plus the text part = the gateway's 5 parts per turn
+const KINDS = { image: ['image/png', 'image/jpeg'], file: ['application/pdf'] };
 const dots = '<div class="m b"><div class="gb-status"><span class="gb-dots"><i></i><i></i><i></i></span>GovBot đang soạn…</div></div>';
 
 class GovBotWidget extends HTMLElement {
@@ -35,11 +39,23 @@ class GovBotWidget extends HTMLElement {
         <header class="head"><span class="ava" aria-hidden="true">🤖</span><div class="t"><b>${esc(o.title)}</b><small>Trợ lý ảo</small></div>
           <button class="x" data-gb="close" aria-label="Đóng GovBot">✕</button></header>
         <div class="msgs" role="log" aria-live="polite"></div>
-        <form class="foot" autocomplete="off"><input name="q" placeholder="Nhập tin nhắn…" aria-label="Tin nhắn cho GovBot" maxlength="500"><button class="send" type="submit">Gửi</button></form>
+        <form class="foot" autocomplete="off">
+          <div class="chips" hidden></div>
+          <button class="attach" type="button" data-gb="attach" aria-label="Đính kèm ảnh hoặc tệp" title="Đính kèm ảnh hoặc tệp" hidden>📎</button>
+          <input type="file" name="f" multiple hidden>
+          <input name="q" placeholder="Nhập tin nhắn…" aria-label="Tin nhắn cho GovBot" maxlength="500"><button class="send" type="submit">Gửi</button>
+        </form>
       </section>`;
     this.$ = s => root.querySelector(s);
     root.addEventListener('click', e => this.onClick(e));
-    this.$('form').addEventListener('submit', e => { e.preventDefault(); const i = this.$('input'), t = i.value; i.value = ''; this.session.send(t); });
+    this.pending = []; this.caps = { inputs: ['text'], maxUploadBytes: 0 };
+    this.$('form').addEventListener('submit', e => {
+      e.preventDefault();
+      const i = this.$('input[name=q]'), t = i.value, files = this.pending;
+      i.value = ''; this.pending = []; this.drawChips();
+      this.session.send(t, files);
+    });
+    this.$('input[name=f]').addEventListener('change', e => { this.attach([...e.target.files]); e.target.value = ''; });
     this.addEventListener('keydown', e => { if (e.key === 'Escape') this.close(); });
     this.refresh();
   }
@@ -50,6 +66,8 @@ class GovBotWidget extends HTMLElement {
       case 'open': return this.open();
       case 'close': return this.close();
       case 'retry': return this.session.retry();
+      case 'attach': return this.$('input[name=f]').click();
+      case 'unattach': this.pending.splice(Number(el.dataset.i), 1); return this.drawChips();
     }
   }
 
@@ -57,7 +75,38 @@ class GovBotWidget extends HTMLElement {
     this.$('.panel').classList.add('open'); this.$('.fab').hidden = true;
     if (!this.session.messages.length) this.session.receive(greetingEnvelope(), { fromServer: false });
     this.draw();
-    setTimeout(() => this.$('input').focus(), 280);
+    this.loadCaps();
+    setTimeout(() => this.$('input[name=q]').focus(), 280);
+  }
+
+  /** Ask the transport what this tenant may send; the paperclip only appears when files or images are allowed. */
+  async loadCaps() {
+    const t = this.options.transport;
+    if (this._caps || typeof t.capabilities !== 'function') return;
+    this._caps = true;
+    try { this.caps = await t.capabilities(); } catch { this._caps = false; return; }       // no gateway yet: try again next time it opens
+    const kinds = ['image', 'file'].filter(k => this.caps.inputs.includes(k));
+    this.$('.attach').hidden = !kinds.length;
+    this.$('input[name=f]').accept = kinds.flatMap(k => KINDS[k]).join(',');
+  }
+
+  /** Checks only what is cheap and local (count, size, declared type); the gateway judges the real content. */
+  attach(files) {
+    const allowed = ['image', 'file'].filter(k => this.caps.inputs.includes(k)).flatMap(k => KINDS[k]), max = this.caps.maxUploadBytes;
+    const say = m => this.session.receive(errorEnvelope('unsupported_input', m, false), { fromServer: false });
+    for (const f of files) {
+      if (this.pending.length >= MAX_FILES) { say(`Mỗi lần gửi tối đa ${MAX_FILES} tệp.`); break; }
+      if (!allowed.includes(f.type)) { say(`"${f.name}": chỉ nhận ảnh PNG, JPEG hoặc tệp PDF.`.slice(0, 300)); continue; }
+      if (max && f.size > max) { say(`"${f.name}" lớn hơn ${Math.round(max / 1048576)} MB.`.slice(0, 300)); continue; }
+      this.pending.push(f);
+    }
+    this.drawChips();
+  }
+
+  drawChips() {
+    const box = this.$('.chips');
+    box.hidden = !this.pending.length;
+    box.innerHTML = this.pending.map((f, i) => `<span class="chip">📎 ${esc(f.name)}<button type="button" data-gb="unattach" data-i="${i}" aria-label="Bỏ tệp ${esc(f.name)}">✕</button></span>`).join('');
   }
   close() { this.$('.panel').classList.remove('open'); this.$('.fab').hidden = false; this.$('.fab').focus(); }
 
@@ -72,9 +121,9 @@ class GovBotWidget extends HTMLElement {
     if (!this._ready) return;
     const box = this.$('.msgs'), s = this.session;
     box.innerHTML = s.messages.map(m => m.role === 'user'
-      ? `<div class="m u"><span>${esc(m.text)}</span></div>`
+      ? `<div class="m u">${(m.files || []).map(n => `<span class="gb-file">📎 ${esc(n)}</span>`).join('')}${m.text ? `<span>${esc(m.text)}</span>` : ''}</div>`
       : `<div class="m b">${renderBlocks(m.env.blocks)}</div>`).join('') + (s.busy ? dots : '');
-    this.$('.send').disabled = s.busy;
+    this.$('.send').disabled = s.busy; this.$('.attach').disabled = s.busy;
     box.scrollTop = box.scrollHeight;
   }
 }

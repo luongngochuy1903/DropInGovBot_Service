@@ -20,17 +20,20 @@ class SessionLost(LlmError):
 
 class LlmClient(Protocol):
     async def init(self, req: InitRequest) -> InitResponse: ...
-    async def chat(self, req: ChatRequest) -> ChatResponse: ...
+    async def chat(self, req: ChatRequest, files: dict | None = None) -> ChatResponse: ...
+    # `files` ({file_id: Upload with bytes}) is passed only on turns that carry image/file parts, and only to clients with supports_attachments = True
 
 
 class StubLlm:
     """Deterministic stand-in for the LLM app. It does not understand language; it only proves the pipeline works."""
 
+    supports_attachments = True            # it only counts them; a real LLM app must be able to read them before this is True for it
+
     async def init(self, req: InitRequest) -> InitResponse:
         return InitResponse(session_id="stub_" + secrets.token_hex(8), rule_version="stub-1")
 
-    async def chat(self, req: ChatRequest) -> ChatResponse:
-        chars = sum(len(p.text) for p in req.inputs)
+    async def chat(self, req: ChatRequest, files: dict | None = None) -> ChatResponse:
+        chars = sum(len(p.text) for p in req.inputs if p.type == "text")
         blocks = [
             {"type": "text", "text": "[Gateway thử nghiệm] Tôi đã nhận được nội dung đồng chí gửi. Chưa nối với trợ lý AI thật."},
             {"type": "table", "title": "Những gì gateway nhận được", "columns": ["Mục", "Giá trị"],

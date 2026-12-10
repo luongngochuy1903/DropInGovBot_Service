@@ -2,6 +2,7 @@
 
     host backend ──(secret key)──► POST /v1/token     short-lived token for one signed-in user
     widget       ──(token)───────► POST /v1/session   creates the LLM session (what the LLM knows about the app is the tenant's registration)
+    widget       ──(token)───────► POST /v1/upload    one file or image (raw bytes, off by default per tenant); returns a file id
     widget       ──(token)───────► POST /v1/chat      one turn: tagged inputs in, a validated envelope out
 
 The widget only shows things. It sends what the user gave, as tagged input parts ({"type": "text", ...}), and receives blocks
@@ -19,18 +20,20 @@ import time
 from contextlib import asynccontextmanager
 from functools import lru_cache
 from typing import Any
+from urllib.parse import unquote
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import Field, ValidationError
 
 from ..schema import Envelope, InitRequest, build_output_model, output_json_schema
-from ..schema.llm_contract import Camel, ChatRequest, InputPart
+from ..schema.llm_contract import Camel, ChatRequest, InputPart, TextInput
 from .config import Settings
 from .llm import LlmClient, LlmError, SessionLost, StubLlm
 from .llm_http import HttpLlm
-from .security import RateLimiter, TokenError, hash_api_key, looks_like_injection, mask_pii, sign_token, verify_token
-from .store import Session, Store, Tenant, normalize_origin
+from .security import (RateLimiter, TokenError, hash_api_key, looks_like_injection, mask_pii, safe_filename, sign_token, sniff_upload,
+                       verify_token)
+from .store import Session, Store, Tenant, Upload, normalize_origin
 
 log = logging.getLogger("govbot.gateway")
 
@@ -170,6 +173,26 @@ def create_app(settings: Settings | None = None, llm: LlmClient | None = None, s
             why = "; ".join(f"{'.'.join(str(p) for p in x['loc'])}: {x['msg']}" for x in e.errors()[:5])
             raise GatewayError(422, "invalid_request", why) from None
 
+    async def read_raw(request: Request, limit: int) -> bytes:
+        cl = request.headers.get("content-length")
+        if cl and cl.isdigit() and int(cl) > limit:
+            raise GatewayError(413, "payload_too_large", f"File larger than {limit} bytes")
+        chunks, n = [], 0
+        async for chunk in request.stream():
+            n += len(chunk)
+            if n > limit:
+                raise GatewayError(413, "payload_too_large", f"File larger than {limit} bytes")
+            chunks.append(chunk)
+        return b"".join(chunks)
+
+    def owned_session(request: Request, tenant: Tenant, claims: dict, origin: str, session_id: str) -> Session:
+        """A session belongs to ONE user of ONE tenant on ONE origin; anything else looks like 'not found'."""
+        sess = store.get_session(session_id)
+        if (not sess or sess.tenant_id != tenant.id or sess.user_ref != claims["uref"] or sess.origin != origin
+                or sess.expires_at <= time.time()):
+            raise GatewayError(404, "session_not_found", "Unknown or expired session; start a new one")
+        return sess
+
     # ---- cross-cutting: CORS for known origins only, and no caching of API responses
     @app.middleware("http")
     async def cors_and_headers(request: Request, call_next):
@@ -187,7 +210,7 @@ def create_app(settings: Settings | None = None, llm: LlmClient | None = None, s
         if known:
             resp.headers["Access-Control-Allow-Origin"] = origin
             resp.headers["Vary"] = "Origin"
-            resp.headers["Access-Control-Allow-Headers"] = "authorization, content-type"
+            resp.headers["Access-Control-Allow-Headers"] = "authorization, content-type, x-govbot-session, x-filename"
             resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
             resp.headers["Access-Control-Expose-Headers"] = "Retry-After"
             resp.headers["Access-Control-Max-Age"] = "600"
@@ -244,30 +267,79 @@ def create_app(settings: Settings | None = None, llm: LlmClient | None = None, s
         store.create_session(Session(sid, tenant.id, claims["uref"], origin, init.session_id, catalogue, form_hash,
                                      int(time.time()) + settings.session_ttl, init_req.model_dump_json(by_alias=True)))
         audit(request, "session", "ok", {"form_hash": form_hash, "rule_version": init.rule_version}, sid)
-        return {"govbotSessionId": sid, "expiresIn": settings.session_ttl, "config": {"blocks": catalogue}}
+        can_upload = [i for i in ("image", "file") if i in tenant.allowed_inputs]
+        return {"govbotSessionId": sid, "expiresIn": settings.session_ttl,
+                "config": {"blocks": catalogue, "inputs": list(tenant.allowed_inputs), "maxUploadBytes": settings.max_upload if can_upload else 0}}
+
+    @app.post("/v1/upload")
+    async def upload(request: Request):
+        """One file or image as RAW bytes (no multipart). Headers: Authorization, X-Govbot-Session, X-Filename (percent-encoded), Content-Type.
+        The type is judged by the file's content; the declared Content-Type must agree. Returns an id the chat request refers to."""
+        tenant, claims, origin = user_auth(request)
+        if not any(i in tenant.allowed_inputs for i in ("image", "file")):
+            raise GatewayError(403, "input_not_allowed", "This tenant does not accept files or images")
+        sess = owned_session(request, tenant, claims, origin, request.headers.get("x-govbot-session", ""))
+        throttle("upload:" + sess.id, settings.upload_rate_per_min)
+        used_files, used_bytes = store.upload_usage(sess.id)
+        if used_files >= settings.session_upload_files:
+            raise GatewayError(413, "session_upload_limit", "Too many files in this conversation")
+        data = await read_raw(request, min(settings.max_upload, settings.session_upload_bytes - used_bytes))
+        if not data:
+            raise GatewayError(422, "invalid_request", "Empty file")
+        found = sniff_upload(data)
+        if found is None:
+            raise GatewayError(415, "unsupported_type", "Only PNG, JPEG and PDF files are accepted")
+        kind, mime = found
+        declared = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        if declared != mime:
+            raise GatewayError(415, "type_mismatch", "The file content does not match its declared type")
+        if kind not in tenant.allowed_inputs:
+            raise GatewayError(403, "input_not_allowed", f"This tenant does not accept '{kind}' inputs")
+        up = Upload("up_" + secrets.token_hex(8), tenant.id, sess.id, kind, mime, safe_filename(unquote(request.headers.get("x-filename", ""))), len(data), data)
+        store.purge_expired_sessions()
+        store.add_upload(up, sess.expires_at)
+        audit(request, "upload", "ok", {"kind": kind, "mime": mime, "size": up.size}, sess.id)      # never the name or the content
+        return {"fileId": up.id, "kind": kind, "mime": mime, "name": up.name, "size": up.size}
 
     @app.post("/v1/chat")
     async def chat(request: Request):
         tenant, claims, origin = user_auth(request)
         body = await read_body(request, ChatBody, settings.max_body)
-        sess = store.get_session(body.govbot_session_id)
-        # a session belongs to ONE user of ONE tenant on ONE origin; anything else looks like "not found"
-        if (not sess or sess.tenant_id != tenant.id or sess.user_ref != claims["uref"] or sess.origin != origin
-                or sess.expires_at <= time.time()):
-            raise GatewayError(404, "session_not_found", "Unknown or expired session; start a new one")
+        sess = owned_session(request, tenant, claims, origin, body.govbot_session_id)
         throttle("session:" + sess.id, settings.session_rate_per_min)
         if store.chats_today(tenant.id) >= tenant.daily_quota:
             raise GatewayError(429, "quota_exceeded", "Daily quota reached for this tenant")
 
-        text_len = sum(len(p.text) for p in body.inputs)
-        flags = ["injection_suspected"] if looks_like_injection(" ".join(p.text for p in body.inputs)) else []
+        files: dict[str, object] = {}
+        for p in body.inputs:                                     # attachments: allowed for this tenant, and really uploaded to THIS session
+            if isinstance(p, TextInput):
+                continue
+            if p.type not in tenant.allowed_inputs:
+                raise GatewayError(403, "input_not_allowed", f"This tenant does not accept '{p.type}' inputs")
+            up = store.get_upload(p.file_id, sess.id, tenant.id)
+            if up is None or up.kind != p.type:
+                raise GatewayError(422, "invalid_request", "Unknown or expired file; upload it again")
+            files[p.file_id] = up
+        texts = [p.text for p in body.inputs if isinstance(p, TextInput)]
+        text_len = sum(len(t) for t in texts)
+        flags = ["injection_suspected"] if looks_like_injection(" ".join(texts)) else []
         catalogue = tuple(sess.catalogue)
         llm_req = ChatRequest(session_id=sess.llm_session_id, inputs=body.inputs, required_output_schema=_output_schema(catalogue))
 
         t0 = time.monotonic()
         detail = {"len": text_len, "inputs": [p.type for p in body.inputs], "flags": flags}
         ms = lambda: int((time.monotonic() - t0) * 1000)   # noqa: E731
+        if any(not isinstance(p, TextInput) for p in body.inputs) and not getattr(llm, "supports_attachments", False):
+            audit(request, "chat", "attachments_unsupported", {**detail, "ms": ms()}, sess.id)      # said plainly, not silently dropped
+            return {"v": 1, "turn_id": _turn_id(), "meta": {"language": "vi"}, "blocks": [
+                {"type": "text", "text": "Trợ lý AI chưa đọc được ảnh hoặc tệp nên tôi chưa xử lý được. Đồng chí nhập nội dung bằng chữ giúp tôi nhé."}]}
+
         async def ask():
+            if files:                                             # only now are the bytes loaded; the LLM app gets them inline, it never reads our store
+                loaded = {i: store.get_upload(i, sess.id, tenant.id, with_data=True) for i in files}
+                if any(u is None for u in loaded.values()):
+                    raise LlmError("an uploaded file expired during the turn")
+                return await asyncio.wait_for(llm.chat(llm_req, files=loaded), settings.llm_timeout)
             return await asyncio.wait_for(llm.chat(llm_req), settings.llm_timeout)
 
         try:

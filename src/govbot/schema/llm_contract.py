@@ -4,9 +4,10 @@ Wire format is camelCase (sessionId, requiredOutputSchema ...); use model_dump(b
 
 Everything the user gives is sent as tagged INPUT PARTS, so a message, an uploaded file or a recording all travel the same way:
     {"inputs": [{"type": "text", "text": "tôi tên là ..., tôi sinh năm 2005"}]}
-Only the "text" tag exists today. A new tag (file, voice ...) is one new class added to InputPart.
+Tags today: "text", and "image" / "file" which carry only the id of a file the user uploaded to the gateway first
+(POST /v1/upload); the bytes never travel inside a chat request. A new tag (voice ...) is one new class added to InputPart.
 """
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
@@ -26,7 +27,18 @@ class TextInput(Camel):
     text: str = Field(min_length=1, max_length=4000)
 
 
-InputPart = TextInput          # becomes Annotated[Union[TextInput, FileInput, VoiceInput], Field(discriminator="type")] later
+class ImageInput(Camel):
+    type: Literal["image"]
+    file_id: str = Field(pattern=r"^up_[0-9a-f]{16}$")      # issued by /v1/upload for this session
+
+
+class FileInput(Camel):
+    type: Literal["file"]
+    file_id: str = Field(pattern=r"^up_[0-9a-f]{16}$")
+
+
+InputPart = Annotated[TextInput | ImageInput | FileInput, Field(discriminator="type")]
+INPUT_TYPES = ("text", "image", "file")           # what a tenant may be allowed to send; "text" is always allowed
 
 
 # ------------------------------------------------------------------ POST /api/v1/init

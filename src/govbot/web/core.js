@@ -8,6 +8,8 @@
  * - ChatSession        conversation state: validates every reply before it is shown.
  *
  * Transport contract:  send({ inputs: [{ type: 'text', text }] }) -> envelope   (see govbot/schema)
+ *                      upload(file) -> { fileId, kind: 'image' | 'file', name }    (optional: only when the tenant allows files)
+ *                      capabilities() -> { inputs: ['text', ...], maxUploadBytes }   (optional)
  */
 
 /* ------------------------------------------------------------------ small checks */
@@ -119,12 +121,27 @@ export class ChatSession {
     this.busy = false; this.onChange();
   }
 
-  /** Everything the user gives goes out as tagged parts. Today only { type: 'text' }; files and voice get their own tags later. */
-  async send(text) {
+  /** Everything the user gives goes out as tagged parts: { type: 'text', text } and, for files, { type: 'image' | 'file', fileId }
+   *  (each file is uploaded first; the chat request never carries the bytes). Voice will get its own tag later. */
+  async send(text, files = []) {
     const t = (text || '').trim();
-    if (!t || this.busy) return;
-    this._push({ role: 'user', text: t });
-    return this._ask([{ type: 'text', text: t }]);
+    if ((!t && !files.length) || this.busy) return;
+    this._push({ role: 'user', text: t, files: files.map(f => String(f.name || 'tệp')) });
+    const parts = [];
+    if (files.length) {
+      this.busy = true; this.onChange();
+      try {
+        if (typeof this.transport.upload !== 'function') throw new Error('Ứng dụng này chưa bật tính năng gửi ảnh/tệp.');
+        for (const f of files) { const up = await this.transport.upload(f); parts.push({ type: up.kind, fileId: up.fileId }); }
+      } catch (err) {
+        console.warn('[GovBot] upload failed:', err);
+        this.busy = false;
+        this._push({ role: 'bot', env: errorEnvelope('unsupported_input', String((err && err.message) || 'Không tải được tệp lên.').slice(0, 300), false) });
+        return;
+      }
+    }
+    if (t) parts.push({ type: 'text', text: t });
+    return this._ask(parts);
   }
   retry() { return this._last && !this.busy ? this._ask(this._last) : undefined; }
 }
