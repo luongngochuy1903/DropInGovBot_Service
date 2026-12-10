@@ -1,0 +1,36 @@
+{
+  "text": {
+    "v": 1, "turn_id": "t_text",
+    "blocks": [{ "type": "text", "text": "Chào đồng chí, tôi là GovBot. Đồng chí cần hỗ trợ gì?" }],
+    "meta": { "language": "vi" }
+  },
+  "table": {
+    "v": 1, "turn_id": "t_table",
+    "blocks": [
+      { "type": "text", "text": "Đây là những gì tôi hiểu từ tin nhắn của đồng chí:" },
+      { "type": "table", "title": "Thông tin tôi đọc được", "columns": ["Trường", "Giá trị"],
+        "rows": [["Họ và tên", "Lương Ngọc Huy"], ["Năm sinh", "2005"]] }
+    ],
+    "meta": { "language": "vi", "confidence": 0.9 }
+  },
+  "table_without_rows": {
+    "v": 1, "turn_id": "t_empty_table",
+    "blocks": [{ "type": "table", "columns": ["Tên", "Trạng thái"] }],
+    "meta": {}
+  },
+  "status": {
+    "v": 1, "turn_id": "t_status",
+    "blocks": [{ "type": "status", "state": "thinking", "text": "Đang đọc nội dung đồng chí gửi…" }],
+    "meta": {}
+  },
+  "error": {
+    "v": 1, "turn_id": "t_error",
+    "blocks": [{ "type": "error", "code": "llm_unavailable", "message": "GovBot tạm thời chưa trả lời được. Đồng chí thử lại sau ít phút.", "retryable": true }],
+    "meta": {}
+  },
+  "html_looking_text_is_still_text": {
+    "v": 1, "turn_id": "t_escaped",
+    "blocks": [{ "type": "text", "text": "<script>alert(1)</script> chỉ là chữ, không phải mã" }],
+    "meta": {}
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "ruleVersion": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Ruleversion"
+    },
+    "sessionId": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Sessionid",
+      "type": "string"
+    }
+  },
+  "required": [
+    "sessionId"
+  ],
+  "title": "InitResponse",
+  "type": "object"
+}

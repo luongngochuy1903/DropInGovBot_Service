@@ -1,0 +1,56 @@
+{
+  "$defs": {
+    "TextInput": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "type": {
+          "const": "text",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "text"
+      ],
+      "title": "TextInput",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "inputs": {
+      "items": {
+        "$ref": "#/$defs/TextInput"
+      },
+      "maxItems": 5,
+      "minItems": 1,
+      "title": "Inputs",
+      "type": "array"
+    },
+    "requiredOutputSchema": {
+      "additionalProperties": true,
+      "title": "Requiredoutputschema",
+      "type": "object"
+    },
+    "sessionId": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Sessionid",
+      "type": "string"
+    }
+  },
+  "required": [
+    "sessionId",
+    "inputs",
+    "requiredOutputSchema"
+  ],
+  "title": "ChatRequest",
+  "type": "object"
+}

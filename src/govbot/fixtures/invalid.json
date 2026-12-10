@@ -1,0 +1,58 @@
+{
+  "unknown_block_type": {
+    "why": "block type not in the catalogue (e.g. raw html)",
+    "envelope": { "v": 1, "turn_id": "x1", "blocks": [{ "type": "html", "html": "<script>alert(1)</script>" }], "meta": {} }
+  },
+  "removed_block_type": {
+    "why": "the widget has no interactive blocks any more (confirm); they must not come back through the LLM",
+    "envelope": { "v": 1, "turn_id": "x1b", "blocks": [{ "type": "confirm", "title": "Điền?", "action_ids": ["a1"] }], "meta": {} }
+  },
+  "actions_are_gone": {
+    "why": "the widget never executes anything, so an envelope may not carry actions",
+    "envelope": { "v": 1, "turn_id": "x1c", "blocks": [{ "type": "text", "text": "hi" }], "actions": [], "meta": {} }
+  },
+  "extra_property": {
+    "why": "unknown property on a block",
+    "envelope": { "v": 1, "turn_id": "x2", "blocks": [{ "type": "text", "text": "hi", "style": "color:red" }], "meta": {} }
+  },
+  "empty_blocks": {
+    "why": "a reply needs at least one block",
+    "envelope": { "v": 1, "turn_id": "x3", "blocks": [], "meta": {} }
+  },
+  "wrong_version": {
+    "why": "unsupported envelope version",
+    "envelope": { "v": 2, "turn_id": "x4", "blocks": [{ "type": "text", "text": "hi" }], "meta": {} }
+  },
+  "confidence_out_of_range": {
+    "why": "meta.confidence must be 0..1",
+    "envelope": { "v": 1, "turn_id": "x5", "blocks": [{ "type": "text", "text": "hi" }], "meta": { "confidence": 1.7 } }
+  },
+  "empty_text": {
+    "why": "a text block needs at least one character",
+    "envelope": { "v": 1, "turn_id": "x6", "blocks": [{ "type": "text", "text": "" }], "meta": {} }
+  },
+  "ragged_table": {
+    "why": "every row needs exactly one cell per column",
+    "envelope": { "v": 1, "turn_id": "x7", "blocks": [{ "type": "table", "columns": ["a", "b"], "rows": [["1", "2"], ["3"]] }], "meta": {} }
+  },
+  "table_without_columns": {
+    "why": "a table needs at least one column",
+    "envelope": { "v": 1, "turn_id": "x8", "blocks": [{ "type": "table", "columns": [], "rows": [] }], "meta": {} }
+  },
+  "table_cell_not_a_string": {
+    "why": "cells are plain text, never objects or markup",
+    "envelope": { "v": 1, "turn_id": "x9", "blocks": [{ "type": "table", "columns": ["a"], "rows": [[{ "html": "<b>x</b>" }]] }], "meta": {} }
+  },
+  "table_with_extra_property": {
+    "why": "a table has no style or html properties",
+    "envelope": { "v": 1, "turn_id": "x9b", "blocks": [{ "type": "table", "columns": ["a"], "rows": [["1"]], "html": "<b>x</b>" }], "meta": {} }
+  },
+  "error_with_unknown_code": {
+    "why": "error codes are a closed list",
+    "envelope": { "v": 1, "turn_id": "x10", "blocks": [{ "type": "error", "code": "boom", "message": "m", "retryable": false }], "meta": {} }
+  },
+  "status_with_unknown_state": {
+    "why": "status states are a closed list",
+    "envelope": { "v": 1, "turn_id": "x11", "blocks": [{ "type": "status", "state": "hacking" }], "meta": {} }
+  }
+}

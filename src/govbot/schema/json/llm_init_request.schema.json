@@ -1,0 +1,50 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "formSchemaSummary": {
+      "additionalProperties": true,
+      "title": "Formschemasummary",
+      "type": "object"
+    },
+    "locale": {
+      "default": "vi-VN",
+      "maxLength": 10,
+      "title": "Locale",
+      "type": "string"
+    },
+    "outputCatalogue": {
+      "items": {
+        "enum": [
+          "text",
+          "table",
+          "status",
+          "error"
+        ],
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Outputcatalogue",
+      "type": "array"
+    },
+    "rules": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 50,
+      "title": "Rules",
+      "type": "array"
+    },
+    "tenantId": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Tenantid",
+      "type": "string"
+    }
+  },
+  "required": [
+    "tenantId",
+    "outputCatalogue"
+  ],
+  "title": "InitRequest",
+  "type": "object"
+}
